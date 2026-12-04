@@ -8,9 +8,9 @@ const HomeCrumb = () => {
   const { t } = useTranslation()
 
   return (
-    <Link href="/" className="flex items-center">
+    <Link href="/" className="flex items-center rounded-full px-2 py-1 font-semibold">
       <FontAwesomeIcon className="h-3 w-3" icon={['far', 'flag']} />
-      <span className="ml-2 font-medium">{t('Home')}</span>
+      <span className="ml-2">{t('Home')}</span>
     </Link>
   )
 }
@@ -19,31 +19,28 @@ const Breadcrumb: React.FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
   if (query) {
     const { path } = query
     if (Array.isArray(path)) {
-      // We are rendering the path in reverse, so that the browser automatically scrolls to the end of the breadcrumb
-      // https://stackoverflow.com/questions/18614301/keep-overflow-div-scrolled-to-bottom-unless-user-scrolls-up/18614561
+      // Reverse the path so the current folder remains visible in the horizontal scroll area.
       return (
-        <ol className="no-scrollbar inline-flex flex-row-reverse items-center gap-1 overflow-x-scroll text-sm text-gray-600 dark:text-gray-300 md:gap-3">
+        <ol className="workspace-breadcrumb no-scrollbar inline-flex min-w-0 flex-row-reverse items-center gap-1 overflow-x-auto text-sm md:gap-2">
           {path
             .slice(0)
             .reverse()
             .map((p: string, i: number) => (
               <li key={i} className="flex flex-shrink-0 items-center">
-                <FontAwesomeIcon className="h-3 w-3" icon="angle-right" />
+                <FontAwesomeIcon className="h-3 w-3 opacity-50" icon="angle-right" />
                 <Link
                   href={`/${path
                     .slice(0, path.length - i)
                     .map(p => encodeURIComponent(p))
                     .join('/')}`}
-                  passHref
-                  className={`ml-1 transition-all duration-75 hover:opacity-70 md:ml-3 ${
-                    i == 0 && 'pointer-events-none opacity-80'
-                  }`}
+                  className={`ml-1 rounded-full px-2 py-1 md:ml-2 ${i === 0 ? 'pointer-events-none opacity-75' : ''}`}
+                  aria-current={i === 0 ? 'page' : undefined}
                 >
                   {p}
                 </Link>
               </li>
             ))}
-          <li className="flex-shrink-0 transition-all duration-75 hover:opacity-80">
+          <li className="flex-shrink-0">
             <HomeCrumb />
           </li>
         </ol>
@@ -52,7 +49,7 @@ const Breadcrumb: React.FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
   }
 
   return (
-    <div className="text-sm text-gray-600 transition-all duration-75 hover:opacity-80 dark:text-gray-300">
+    <div className="workspace-breadcrumb">
       <HomeCrumb />
     </div>
   )

@@ -93,15 +93,15 @@ function SearchResultItemTemplate({
     <Link
       href={driveItemPath}
       passHref
-      className={`flex items-center space-x-4 border-b border-gray-400/30 px-4 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-850 ${
-        disabled ? 'pointer-events-none cursor-not-allowed' : 'cursor-pointer'
-      }`}
+      className={`search-result-item ${disabled ? 'pointer-events-none cursor-not-allowed' : 'cursor-pointer'}`}
     >
-      <FontAwesomeIcon icon={driveItem.file ? getFileIcon(driveItem.name) : ['far', 'folder']} />
+      <span className="search-result-icon">
+        <FontAwesomeIcon icon={driveItem.file ? getFileIcon(driveItem.name) : ['far', 'folder']} />
+      </span>
       <div>
-        <div className="text-sm font-medium leading-8">{driveItem.name}</div>
+        <div className="text-sm font-semibold leading-6">{driveItem.name}</div>
         <div
-          className={`overflow-hidden truncate font-mono text-xs opacity-60 ${
+          className={`search-result-description overflow-hidden truncate font-mono ${
             itemDescription === 'Loading ...' && 'animate-pulse'
           }`}
         >
@@ -199,7 +199,7 @@ export default function SearchModal({
             leaveFrom="opacity-100"
             leaveTo="opacity-0"
           >
-            <Dialog.Overlay className="fixed inset-0 bg-white/80 dark:bg-gray-800/80" />
+            <Dialog.Overlay className="modal-backdrop" />
           </Transition.Child>
 
           <Transition.Child
@@ -211,26 +211,21 @@ export default function SearchModal({
             leaveFrom="opacity-100 scale-100"
             leaveTo="opacity-0 scale-95"
           >
-            <div className="my-12 inline-block w-full max-w-3xl transform overflow-hidden rounded border border-gray-400/30 text-left shadow-xl transition-all">
-              <Dialog.Title
-                as="h3"
-                className="flex items-center space-x-4 border-b border-gray-400/30 bg-gray-50 p-4 dark:bg-gray-800 dark:text-white"
-              >
+            <Dialog.Panel className="modal-panel my-10">
+              <Dialog.Title as="h3" className="search-modal-head">
                 <FontAwesomeIcon icon="search" className="h-4 w-4" />
                 <input
                   type="text"
                   id="search-box"
-                  className="w-full bg-transparent focus:outline-none focus-visible:outline-none"
+                  className="search-modal-input"
+                  aria-label={t('Search ...')}
                   placeholder={t('Search ...')}
                   value={query}
                   onChange={e => setQuery(e.target.value)}
                 />
-                <div className="rounded-lg bg-gray-200 px-2 py-1 text-xs font-medium dark:bg-gray-700">ESC</div>
+                <kbd className="shortcut-key">ESC</kbd>
               </Dialog.Title>
-              <div
-                className="max-h-[80vh] overflow-x-hidden overflow-y-scroll bg-white dark:bg-gray-900 dark:text-white"
-                onClick={closeSearchBox}
-              >
+              <div className="search-modal-results" onClick={closeSearchBox}>
                 {results.loading && (
                   <div className="px-4 py-12 text-center text-sm font-medium">
                     <LoadingIcon className="svg-inline--fa mr-2 inline-block h-4 w-4 animate-spin" />
@@ -252,7 +247,7 @@ export default function SearchModal({
                   </>
                 )}
               </div>
-            </div>
+            </Dialog.Panel>
           </Transition.Child>
         </div>
       </Dialog>

@@ -118,6 +118,26 @@
     "Welcome to your new onedrive-vercel-index 🎉": "Selamat Datang di onedrive-vercel-index baru anda🎉",
     "What is this?": "Apa ini?",
     "Where is the auth code? Did you follow step 2 you silly donut?": "Mana kode otorisasinya? Apakah kamu mengikuti langkah 2 dasar kamu donat bodoh?",
-    "Whoops, looks like we got a problem: {{error}}.": "Waduh, sepertinya kita mendapatkan masalah : {{error}}."
-  }
-
+    "Whoops, looks like we got a problem: {{error}}.": "Waduh, sepertinya kita mendapatkan masalah : {{error}}.",
+    "Your Data’s Home Port.": "Pelabuhan aman untuk data Anda.",
+    "Files": "File",
+    "Continue": "Lanjutkan",
+    "R2 Browser": "Browser R2",
+    "Read-only browser for Cloudflare R2 and S3-compatible buckets.": "Browser hanya-baca untuk Cloudflare R2 dan bucket yang kompatibel dengan S3.",
+    "R2 is not configured.": "R2 belum dikonfigurasi.",
+    "Add the bucket, Object Read only credentials, and browser password as server-side environment variables. Credentials are never sent to your browser.": "Atur bucket, kredensial Object Read only, dan kata sandi browser sebagai variabel lingkungan sisi server. Kredensial tidak pernah dikirim ke browser Anda.",
+    "R2 access password": "Kata sandi akses R2",
+    "This R2 browser is password-protected and read-only.": "Browser R2 ini dilindungi kata sandi dan hanya dapat dibaca.",
+    "Incorrect access password.": "Kata sandi akses salah.",
+    "Too many attempts. Try again later.": "Terlalu banyak percobaan. Coba lagi nanti.",
+    "R2 access could not be started.": "Akses R2 tidak dapat dimulai.",
+    "Your R2 session has expired. Please enter the password again.": "Sesi R2 Anda telah berakhir. Masukkan kembali kata sandi.",
+    "Unlock R2": "Buka R2",
+    "Unable to load objects from R2.": "Objek dari R2 tidak dapat dimuat.",
+    "Search this folder": "Cari di folder ini",
+    "Read only": "Hanya-baca",
+    "Log out of R2": "Keluar dari R2",
+    "Up one level": "Naik satu tingkat",
+    "Object path copied.": "Jalur objek disalin.",
+    "Copy object path": "Salin jalur objek"
+}

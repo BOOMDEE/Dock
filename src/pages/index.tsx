@@ -2,32 +2,30 @@ import Head from 'next/head'
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations'
 
 import siteConfig from '../../config/site.config'
-import Navbar from '../components/Navbar'
+import PageShell from '../components/PageShell'
+import WorkspaceHero from '../components/WorkspaceHero'
 import FileListing from '../components/FileListing'
-import Footer from '../components/Footer'
 import Breadcrumb from '../components/Breadcrumb'
 import SwitchLayout from '../components/SwitchLayout'
 
 export default function Home() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-white dark:bg-gray-900">
+    <PageShell>
       <Head>
         <title>{siteConfig.title}</title>
       </Head>
 
-      <main className="flex w-full flex-1 flex-col bg-gray-50 dark:bg-gray-800">
-        <Navbar />
-        <div className="mx-auto w-full max-w-5xl py-4 sm:p-4">
-          <nav className="mb-4 flex items-center justify-between px-4 sm:px-0 sm:pl-1">
-            <Breadcrumb />
+      <div className="workspace-page">
+        <WorkspaceHero />
+        <nav className="workspace-toolbar" aria-label="File navigation">
+          <Breadcrumb />
+          <div className="workspace-toolbar-controls">
             <SwitchLayout />
-          </nav>
-          <FileListing />
-        </div>
-      </main>
-
-      <Footer />
-    </div>
+          </div>
+        </nav>
+        <FileListing />
+      </div>
+    </PageShell>
   )
 }
 
