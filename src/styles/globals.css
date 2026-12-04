@@ -210,46 +210,6 @@ code[class*='language-'] {
   gap: clamp(10px, 1.8vw, 24px);
 }
 
-.md3-search-trigger {
-  display: flex;
-  width: min(100%, 300px);
-  min-width: 170px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid transparent;
-  border-radius: 18px;
-  background: rgb(var(--md-sys-color-surface-container));
-  color: rgb(var(--md-sys-color-on-surface-variant));
-  padding: 10px 13px;
-  text-align: left;
-}
-
-.md3-search-trigger:hover {
-  border-color: rgb(var(--md-sys-color-outline-variant));
-  background: rgb(var(--md-sys-color-surface-container-high));
-}
-
-.search-trigger-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 550;
-  white-space: nowrap;
-}
-
-.shortcut-key {
-  flex: 0 0 auto;
-  border: 1px solid rgb(var(--md-sys-color-outline-variant) / 0.7);
-  border-radius: 7px;
-  color: rgb(var(--md-sys-color-on-surface-variant));
-  padding: 2px 6px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
 .navbar-link,
 .navbar-icon-button {
   display: inline-flex;
@@ -854,112 +814,6 @@ code[class*='language-'] {
   color: rgb(var(--md-sys-color-primary));
 }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgb(16 22 18 / 0.42);
-  backdrop-filter: blur(5px);
-}
-
-.modal-panel {
-  display: inline-block;
-  width: 100%;
-  max-width: 760px;
-  overflow: hidden;
-  border: 1px solid rgb(var(--md-sys-color-outline-variant) / 0.72);
-  border-radius: 28px;
-  background: rgb(var(--md-sys-color-surface-container-lowest));
-  color: rgb(var(--md-sys-color-on-surface));
-  text-align: left;
-  vertical-align: middle;
-  box-shadow: 0 28px 80px rgb(var(--md-sys-color-shadow) / 0.24);
-}
-
-.search-modal-head {
-  display: flex;
-  min-height: 66px;
-  align-items: center;
-  gap: 14px;
-  border-bottom: 1px solid rgb(var(--md-sys-color-outline-variant) / 0.5);
-  background: rgb(var(--md-sys-color-surface-container-low));
-  color: rgb(var(--md-sys-color-primary));
-  padding: 10px 18px;
-}
-
-.search-modal-input {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: rgb(var(--md-sys-color-on-surface));
-  font-size: 17px;
-  font-weight: 600;
-  outline: none;
-}
-
-.search-modal-results {
-  max-height: 72vh;
-  overflow: auto;
-  background: rgb(var(--md-sys-color-surface-container-lowest));
-}
-
-.search-result-item {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  border-bottom: 1px solid rgb(var(--md-sys-color-outline-variant) / 0.35);
-  color: rgb(var(--md-sys-color-on-surface));
-  padding: 13px 18px;
-  text-decoration: none;
-}
-
-.search-result-item:hover {
-  background: rgb(var(--md-sys-color-primary) / 0.07);
-}
-
-.search-result-icon {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 13px 13px 13px 5px;
-  background: rgb(var(--md-sys-color-primary) / 0.1);
-  color: rgb(var(--md-sys-color-primary));
-}
-
-.search-result-description {
-  color: rgb(var(--md-sys-color-on-surface-variant));
-  font-size: 11px;
-}
-
-.setup-page {
-  width: min(100%, 1020px);
-  margin: 0 auto;
-  padding: clamp(18px, 3.4vw, 38px) clamp(16px, 3.4vw, 38px) 56px;
-}
-
-.setup-card {
-  overflow: hidden;
-  border: 1px solid rgb(var(--md-sys-color-outline-variant) / 0.6);
-  border-radius: 28px 28px 20px 28px;
-  background: rgb(var(--md-sys-color-surface-container-lowest));
-  color: rgb(var(--md-sys-color-on-surface));
-  padding: clamp(20px, 4vw, 36px);
-  box-shadow: 0 8px 30px rgb(var(--md-sys-color-shadow) / 0.07);
-}
-
-.oauth-panel button:not(.md3-button-tonal):not(.md3-button-primary):not(.md3-button-danger) {
-  border-radius: 999px;
-  background-image: none;
-  background-color: rgb(var(--md-sys-color-primary));
-  color: rgb(var(--md-sys-color-on-primary));
-  font-weight: 700;
-}
-
-.oauth-panel h3 {
-  letter-spacing: -0.03em;
-}
-
 .md3-input {
   border: 1px solid rgb(var(--md-sys-color-outline));
   border-radius: 15px;
@@ -1043,17 +897,6 @@ code[class*='language-'] {
     gap: 5px;
   }
 
-  .md3-search-trigger {
-    min-width: 0;
-    width: auto;
-    flex: 1;
-    padding: 10px 12px;
-  }
-
-  .shortcut-key {
-    display: none;
-  }
-
   .workspace-hero {
     min-height: 164px;
     border-radius: 26px 26px 16px 26px;
@@ -1108,8 +951,7 @@ code[class*='language-'] {
     padding-left: 12px;
   }
 
-  .workspace-page,
-  .setup-page {
+  .workspace-page {
     padding-right: 12px;
     padding-left: 12px;
   }

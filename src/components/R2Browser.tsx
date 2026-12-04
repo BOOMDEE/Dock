@@ -41,6 +41,7 @@ const R2Browser = () => {
   const [loadingMore, setLoadingMore] = useState(false)
   const [search, setSearch] = useState('')
 
+  const browserRoute = router.pathname === '/r2' ? '/r2' : '/'
   const requestedPrefix = typeof router.query.prefix === 'string' ? router.query.prefix : ''
 
   useEffect(() => {
@@ -103,10 +104,10 @@ const R2Browser = () => {
 
   const openPrefix = (prefix: string) => {
     if (!prefix) {
-      router.push('/r2/')
+      router.push(browserRoute)
       return
     }
-    router.push({ pathname: '/r2', query: { prefix } })
+    router.push({ pathname: browserRoute, query: { prefix } })
   }
 
   const submitPassword = async (event: FormEvent<HTMLFormElement>) => {
@@ -282,7 +283,7 @@ const R2Browser = () => {
           <nav className="workspace-toolbar r2-breadcrumb-toolbar" aria-label="R2 object path">
             <ol className="workspace-breadcrumb no-scrollbar inline-flex min-w-0 items-center gap-1 overflow-x-auto text-sm md:gap-2">
               <li className="flex-shrink-0">
-                <Link href="/r2/" className="rounded-full px-2 py-1 font-semibold">
+                <Link href={browserRoute} className="rounded-full px-2 py-1 font-semibold">
                   R2
                 </Link>
               </li>
@@ -378,7 +379,7 @@ const R2Browser = () => {
                     >
                       {item.type === 'folder' ? (
                         <Link
-                          href={{ pathname: '/r2', query: { prefix: item.prefix } }}
+                          href={{ pathname: browserRoute, query: { prefix: item.prefix } }}
                           className="file-list-name-cell"
                           title={item.name}
                         >

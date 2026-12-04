@@ -3,28 +3,16 @@ import { serverSideTranslations } from 'next-i18next/serverSideTranslations'
 
 import siteConfig from '../../config/site.config'
 import PageShell from '../components/PageShell'
-import WorkspaceHero from '../components/WorkspaceHero'
-import FileListing from '../components/FileListing'
-import Breadcrumb from '../components/Breadcrumb'
-import SwitchLayout from '../components/SwitchLayout'
+import R2Browser from '../components/R2Browser'
 
 export default function Home() {
   return (
     <PageShell>
       <Head>
         <title>{siteConfig.title}</title>
+        <meta name="description" content="A password-protected, read-only S3 object browser." />
       </Head>
-
-      <div className="workspace-page">
-        <WorkspaceHero />
-        <nav className="workspace-toolbar" aria-label="File navigation">
-          <Breadcrumb />
-          <div className="workspace-toolbar-controls">
-            <SwitchLayout />
-          </div>
-        </nav>
-        <FileListing />
-      </div>
+      <R2Browser />
     </PageShell>
   )
 }
