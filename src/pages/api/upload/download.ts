@@ -13,6 +13,7 @@ function contentDisposition(filename: string) {
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return res.status(405).json({ error: 'Method not allowed.' }) }
+  res.setHeader('Cache-Control', 'no-store, max-age=0')
   const key = req.query.key
   if (!isUploadKey(key)) return res.status(400).json({ error: 'Invalid object key.' })
   let config
@@ -20,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const head = await config.client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }))
     const expiresAt = key.startsWith('everyonedrop/') ? Number(head.Metadata?.['dock-expires-at']) : 0
-    if (key.startsWith('everyonedrop/') && (!Number.isFinite(expiresAt) || Date.now() >= expiresAt)) return res.status(410).json({ error: 'This share link has expired.' })
+    if (key.startsWith('everyonedrop/') && (!Number.isSafeInteger(expiresAt) || expiresAt <= 0 || Date.now() >= expiresAt)) return res.status(410).json({ error: 'This share link has expired.' })
     const object = await config.client.send(new GetObjectCommand({ Bucket: config.bucket, Key: key }))
     if (!object.Body) return res.status(404).json({ error: 'Object not found.' })
     res.status(200)

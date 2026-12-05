@@ -1,0 +1,27 @@
+import assert from 'assert'
+import { createHash } from 'crypto'
+import { createUploadSession, partCountForLength, partLengthForNumber, presignS3Url, readUploadSession } from '../src/utils/uploadServer'
+
+process.env.UPLOAD_SESSION_SECRET = 'test-only-secret'
+const now = 1_700_000_000_000
+const session = { key: 'uploads/123e4567-e89b-12d3-a456-426614174000', uploadId: 'upload-id', mode: 'regular' as const, expectedLength: 10 * 1024 * 1024 }
+const token = createUploadSession(session, now)
+assert.deepEqual(readUploadSession(token, now), { ...session, expiresAt: now + 24 * 60 * 60 * 1000 })
+assert.equal(readUploadSession(token, now + 24 * 60 * 60 * 1000), null)
+assert.equal(readUploadSession(`${token}x`, now), null)
+assert.equal(readUploadSession(token.replace(/.$/, token.endsWith('a') ? 'b' : 'a'), now), null)
+
+assert.equal(partCountForLength(1), 1)
+assert.equal(partCountForLength(8 * 1024 * 1024), 1)
+assert.equal(partCountForLength(8 * 1024 * 1024 + 1), 2)
+assert.equal(partLengthForNumber(10 * 1024 * 1024, 1), 8 * 1024 * 1024)
+assert.equal(partLengthForNumber(10 * 1024 * 1024, 2), 2 * 1024 * 1024)
+assert.equal(partLengthForNumber(10 * 1024 * 1024, 3), null)
+
+const config = { endpoint: 'https://account.r2.cloudflarestorage.com', bucket: 'dock-uploads', region: 'auto', accessKeyId: 'AKID', secretAccessKey: 'secret', client: {} as never }
+const url = presignS3Url(config, session.key, { partNumber: '1', uploadId: session.uploadId }, 8 * 1024 * 1024)
+const parsed = new URL(url)
+assert.equal(parsed.searchParams.get('X-Amz-SignedHeaders'), 'content-length;host')
+assert.ok(parsed.searchParams.get('X-Amz-Signature')?.match(/^[0-9a-f]{64}$/))
+const canonicalHash = createHash('sha256').update('canonical request').digest('hex')
+assert.equal(canonicalHash.length, 64)
