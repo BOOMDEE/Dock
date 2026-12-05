@@ -3,11 +3,11 @@ import { useMemo, useState } from 'react'
 
 type Mode = 'regular' | 'everyonedrop'
 type UploadResult = { size: number; expiresAt: number | null; downloadPath: string }
-type PartUrl = { PartNumber: number; url: string }
-type InitiatedUpload = { key: string; uploadId: string; partSize: number; sessionToken?: string }
+type PartUrl = { PartNumber: number; contentLength: number; url: string }
+type InitiatedUpload = { key: string; uploadId: string; partSize: number; expectedLength: number; partCount: number; sessionToken: string }
+type UploadPart = { PartNumber: number; ETag: string }
 
 const limits: Record<Mode, number> = { regular: 10 * 1024 * 1024, everyonedrop: 2 * 1024 * 1024 * 1024 }
-const partSize = 8 * 1024 * 1024
 const readableSize = (bytes: number) => {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KiB`
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(bytes % (1024 * 1024) ? 1 : 0)} MiB`
@@ -33,6 +33,8 @@ function putPart(url: string, blob: Blob, onProgress: (loaded: number) => void) 
     }
     xhr.onerror = () => reject(new Error('网络错误，分片上传失败。'))
     xhr.onabort = () => reject(new Error('上传已取消。'))
+    // Content-Length is signed by the server. Browsers forbid setting it manually;
+    // sending the exact-size Blob makes the user agent generate the matching header.
     xhr.send(blob)
   })
 }
@@ -64,32 +66,41 @@ export default function UploadPanel() {
     setState('uploading')
     setMessage('正在准备上传…')
     setResult(null)
+    let initiated: InitiatedUpload | null = null
     try {
       const initiateResponse = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'initiate', mode, filename: file.name, contentType: file.type || 'application/octet-stream', totalBytes: file.size }),
+        body: JSON.stringify({ action: 'initiate', mode, filename: file.name, contentType: file.type || 'application/octet-stream', expectedLength: file.size }),
       })
       if (!initiateResponse.ok) throw new Error(await apiError(initiateResponse, '无法开始上传。'))
-      const initiated = (await initiateResponse.json()) as InitiatedUpload
-      const count = Math.ceil(file.size / initiated.partSize)
-      const partNumbers = Array.from({ length: count }, (_, index) => index + 1)
+      initiated = (await initiateResponse.json()) as InitiatedUpload
+      if (initiated.expectedLength !== file.size || !initiated.sessionToken || !Number.isInteger(initiated.partCount) || initiated.partCount < 1) {
+        throw new Error('服务端返回的上传计划无效。')
+      }
+      const partNumbers = Array.from({ length: initiated.partCount }, (_, index) => index + 1)
       const urlResponse = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'part-urls', key: initiated.key, uploadId: initiated.uploadId, partNumbers, ...(initiated.sessionToken ? { sessionToken: initiated.sessionToken } : {}) }),
+        body: JSON.stringify({ action: 'part-urls', key: initiated.key, uploadId: initiated.uploadId, sessionToken: initiated.sessionToken, partNumbers }),
       })
       if (!urlResponse.ok) throw new Error(await apiError(urlResponse, '无法取得上传地址。'))
-      const { urls } = (await urlResponse.json()) as { urls: PartUrl[] }
-      const loaded = new Array(count).fill(0)
-      const parts: { PartNumber: number; ETag: string }[] = []
-      for (const part of urls.sort((a, b) => a.PartNumber - b.PartNumber)) {
+      const urlBody = (await urlResponse.json()) as { urls?: PartUrl[] }
+      if (!Array.isArray(urlBody.urls) || urlBody.urls.length !== initiated.partCount) throw new Error('服务端返回的分片地址不完整。')
+      const urls = [...urlBody.urls].sort((a, b) => a.PartNumber - b.PartNumber)
+      if (urls.some((part, index) => part.PartNumber !== index + 1 || !part.url || !Number.isSafeInteger(part.contentLength) || part.contentLength < 1)) {
+        throw new Error('服务端返回的分片计划无效。')
+      }
+      const loaded = new Array(initiated.partCount).fill(0)
+      const parts: UploadPart[] = []
+      for (const part of urls) {
         const start = (part.PartNumber - 1) * initiated.partSize
-        const blob = file.slice(start, Math.min(start + initiated.partSize, file.size))
+        const blob = file.slice(start, start + part.contentLength)
+        if (blob.size !== part.contentLength) throw new Error('文件大小与服务端分片计划不一致。')
         const etag = await putPart(part.url, blob, value => {
           loaded[part.PartNumber - 1] = value
           setProgress((loaded.reduce((sum, item) => sum + item, 0) / file.size) * 100)
-          setMessage(`正在上传第 ${part.PartNumber} / ${count} 个分片…`)
+          setMessage(`正在上传第 ${part.PartNumber} / ${initiated?.partCount} 个分片…`)
         })
         parts.push({ PartNumber: part.PartNumber, ETag: etag })
       }
@@ -97,15 +108,28 @@ export default function UploadPanel() {
       const completeResponse = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'complete', key: initiated.key, uploadId: initiated.uploadId, parts, ...(initiated.sessionToken ? { sessionToken: initiated.sessionToken } : {}) }),
+        body: JSON.stringify({ action: 'complete', key: initiated.key, uploadId: initiated.uploadId, sessionToken: initiated.sessionToken, parts }),
       })
       if (!completeResponse.ok) throw new Error(await apiError(completeResponse, '服务端未能完成上传。'))
       const completed = (await completeResponse.json()) as UploadResult
+      if (completed.size !== file.size || typeof completed.downloadPath !== 'string') throw new Error('服务端未返回有效的完成结果。')
       setProgress(100)
       setResult(completed)
       setState('done')
       setMessage(mode === 'everyonedrop' ? '上传完成。链接将在 24 小时后失效，物理删除会异步进行。' : '上传完成，可复制分享链接。')
     } catch (error) {
+      if (initiated?.sessionToken) {
+        try {
+          await fetch('/api/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'abort', sessionToken: initiated.sessionToken }),
+            keepalive: true,
+          })
+        } catch {
+          // The server-side lifecycle rule remains the fallback for unreachable abort requests.
+        }
+      }
       setState('error')
       setMessage(error instanceof Error ? error.message : '上传失败，请稍后重试。')
     }
