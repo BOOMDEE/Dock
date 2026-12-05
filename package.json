@@ -9,7 +9,8 @@
     "test:upload": "bash tests/run-upload-tests.sh",
     "lint": "next lint",
     "format": "prettier 'src/**/*.{js,ts,jsx,tsx}' --write",
-    "extract": "i18next"
+    "extract": "i18next",
+    "test:e2e:r2": "pnpm build && node scripts/e2e-r2.mjs"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^6.2.1",

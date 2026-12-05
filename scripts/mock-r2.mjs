@@ -1,0 +1,62 @@
+import https from 'node:https'
+import fs from 'node:fs'
+import { URL } from 'node:url'
+
+const [certFile, keyFile, portArg = '9443'] = process.argv.slice(2)
+const port = Number(portArg)
+const objects = new Map([
+  ['shared/根目录/报告.txt', Buffer.from('中文报告内容\n第二行', 'utf8')],
+  ['shared/根目录/子目录/资料.md', Buffer.from('# 资料\n内容', 'utf8')],
+  ['shared/百分%报告.txt', Buffer.from('literal percent filename', 'utf8')],
+  ['shared/readme.txt', Buffer.from('readme from local mock', 'utf8')],
+  ['shared/extra.json', Buffer.from('{"ok":true}', 'utf8')],
+])
+const xml = value => `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>dock-test</Name>${value}</ListBucketResult>`
+const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c])
+const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.readFileSync(keyFile) }, (req, res) => {
+  const u = new URL(req.url, `https://${req.headers.host}`)
+  const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+  const bucket = parts.shift()
+  if (bucket !== 'dock-test' || req.method !== 'GET') return res.writeHead(404).end()
+  if (!parts.length) {
+    const prefix = u.searchParams.get('prefix') || ''
+    const delimiter = u.searchParams.get('delimiter')
+    const token = u.searchParams.get('continuation-token')
+    const all = [...objects.keys()].filter(k => k.startsWith(prefix)).sort()
+    const pageSize = 2
+    const start = token === 'page-3' ? pageSize * 2 : token === 'page-2' ? pageSize : 0
+    const page = all.slice(start, start + pageSize)
+    const common = new Set()
+    const contents = []
+    for (const key of page) {
+      const rest = key.slice(prefix.length)
+      const slash = rest.indexOf('/')
+      if (delimiter && slash >= 0) common.add(prefix + rest.slice(0, slash + 1))
+      else contents.push(`<Contents><Key>${esc(key)}</Key><Size>${objects.get(key).length}</Size><LastModified>2026-01-01T00:00:00.000Z</LastModified></Contents>`)
+    }
+    const truncated = start + pageSize < all.length
+    const nextToken = start === 0 ? 'page-2' : 'page-3'
+    const body = xml(`<IsTruncated>${truncated}</IsTruncated>${truncated ? `<NextContinuationToken>${nextToken}</NextContinuationToken>` : ''}${[...common].map(p => `<CommonPrefixes><Prefix>${esc(p)}</Prefix></CommonPrefixes>`).join('')}${contents.join('')}`)
+    res.writeHead(200, { 'content-type': 'application/xml', 'content-length': Buffer.byteLength(body) }).end(body)
+    return
+  }
+  const key = [bucket, ...parts].slice(1).join('/')
+  const full = objects.get(key)
+  if (!full) return res.writeHead(404).end()
+  const range = req.headers.range
+  let body = full
+  const headers = { 'content-type': key.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/octet-stream', 'accept-ranges': 'bytes' }
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range)
+    if (!match) return res.writeHead(416).end()
+    const start = match[1] ? Number(match[1]) : Math.max(0, full.length - Number(match[2]))
+    const end = Math.min(match[2] ? Number(match[2]) : full.length - 1, full.length - 1)
+    if (start > end || start >= full.length) return res.writeHead(416).end()
+    body = full.subarray(start, end + 1)
+    headers['content-range'] = `bytes ${start}-${end}/${full.length}`
+    res.writeHead(206, { ...headers, 'content-length': body.length }).end(body)
+    return
+  }
+  res.writeHead(200, { ...headers, 'content-length': body.length }).end(body)
+})
+server.listen(port, '127.0.0.1', () => console.log(`mock-r2 listening ${port}`))
