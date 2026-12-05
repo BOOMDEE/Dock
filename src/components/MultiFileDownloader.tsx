@@ -77,6 +77,7 @@ export async function downloadMultipleFiles({
     dir.file(
       name,
       fetch(url).then(r => {
+        if (!r.ok) throw new Error(`Download failed: ${r.status}`)
         return r.blob()
       })
     )
@@ -145,7 +146,10 @@ export async function downloadTreelikeMultipleFiles({
     } else {
       dir.file(
         name,
-        fetch(url!).then(r => r.blob())
+        fetch(url!).then(r => {
+          if (!r.ok) throw new Error(`Download failed: ${r.status}`)
+          return r.blob()
+        })
       )
     }
   }
@@ -189,7 +193,7 @@ export async function* traverseFolder(path: string): AsyncGenerator<TraverseItem
       i,
       path,
       data: await fetcher([
-        next ? `/api/?path=${path}&next=${next}` : `/api?path=${path}`,
+        next ? `/api/?path=${path}&next=${encodeURIComponent(next)}` : `/api?path=${path}`,
         hashedToken ?? undefined,
       ]).catch(error => ({ i, path, error })),
     }

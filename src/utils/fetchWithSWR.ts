@@ -43,7 +43,8 @@ export function useProtectedSWRInfinite(path: string = '') {
     if (pageIndex === 0) return [`/api/?path=${path}`, hashedToken]
 
     // Add nextPage token to API endpoint
-    return [`/api/?path=${path}&next=${previousPageData.next}`, hashedToken]
+    const next = previousPageData.next
+    return next ? [`/api/?path=${path}&next=${encodeURIComponent(next)}`, hashedToken] : null
   }
 
   // Disable auto-revalidate, these options are equivalent to useSWRImmutable

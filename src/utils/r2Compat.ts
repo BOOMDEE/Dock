@@ -26,21 +26,33 @@ export function itemForFile(key: string, rootPrefix: string, size = 0, modified?
   }
 }
 
-export async function listAllObjects(path: string) {
+export async function listAllObjects(path: string, continuationToken?: string) {
   const config = getR2ServerConfig()
   const prefix = keyForPath(path, config.rootPrefix)
   const objects: Array<{ Key?: string; Size?: number; LastModified?: Date }> = []
   let token: string | undefined
   do {
-    const page = await config.client.send(new ListObjectsV2Command({ Bucket: config.bucket, Prefix: prefix, ...(token ? { ContinuationToken: token } : {}) }))
+    const page = await config.client.send(
+      new ListObjectsV2Command({
+        Bucket: config.bucket,
+        Prefix: prefix,
+        ...(token ? { ContinuationToken: token } : {}),
+        ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
+      })
+    )
     objects.push(...(page.Contents ?? []))
-    token = page.IsTruncated ? page.NextContinuationToken : undefined
+    token = continuationToken ? undefined : page.IsTruncated ? page.NextContinuationToken : undefined
+    if (continuationToken) return { config, prefix, objects, next: page.IsTruncated ? page.NextContinuationToken : undefined }
   } while (token)
-  return { config, prefix, objects }
+  return { config, prefix, objects, next: undefined }
 }
 
-export async function getObjectForPath(path: string) {
+export async function getObjectForPath(path: string, range?: string) {
   const config = getR2ServerConfig()
   const key = keyForPath(path, config.rootPrefix)
-  return { config, key, object: await config.client.send(new GetObjectCommand({ Bucket: config.bucket, Key: key })) }
+  return {
+    config,
+    key,
+    object: await config.client.send(new GetObjectCommand({ Bucket: config.bucket, Key: key, ...(range ? { Range: range } : {}) })),
+  }
 }
