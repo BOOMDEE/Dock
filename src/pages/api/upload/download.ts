@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
-import { getUploadConfig, isUploadKey } from '../../../utils/uploadServer'
+import { decodeFilenameMetadata, getUploadConfig, isUploadKey, UPLOAD_FILENAME_METADATA_KEY } from '../../../utils/uploadServer'
 
 export const config = { api: { responseLimit: false } }
 function contentDisposition(filename: string) {
@@ -26,7 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!object.Body) return res.status(404).json({ error: 'Object not found.' })
     res.status(200)
     res.setHeader('Content-Type', head.ContentType || 'application/octet-stream')
-    res.setHeader('Content-Disposition', contentDisposition(head.Metadata?.['dock-filename'] || 'download'))
+    res.setHeader('Content-Disposition', contentDisposition(decodeFilenameMetadata(head.Metadata?.[UPLOAD_FILENAME_METADATA_KEY])))
     res.setHeader('X-Content-Type-Options', 'nosniff')
     if (typeof head.ContentLength === 'number') res.setHeader('Content-Length', String(head.ContentLength))
     await pipeline(object.Body as Readable, res)
