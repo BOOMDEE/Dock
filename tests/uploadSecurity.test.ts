@@ -55,6 +55,17 @@ try {
   assert.equal(getParsed.searchParams.get('X-Amz-Expires'), '2')
   assert.equal(getParsed.searchParams.get('response-content-type'), 'application/octet-stream')
   assert.equal(presignS3GetUrl(config, session.key, { expiresAt: now + 999 }), null)
+  const cappedUrl = presignS3GetUrl(config, session.key, { expiresAt: now + 120_000, expiresSeconds: 60 })
+  assert.ok(cappedUrl)
+  assert.equal(new URL(cappedUrl as string).searchParams.get('X-Amz-Expires'), '60')
+  Date.now = () => now + 999
+  const deadline = now + 3_100
+  const boundedUrl = presignS3GetUrl(config, session.key, { expiresAt: deadline, expiresSeconds: 60 })
+  assert.ok(boundedUrl)
+  const bounded = new URL(boundedUrl as string)
+  assert.equal(bounded.searchParams.get('X-Amz-Expires'), '3')
+  assert.equal(bounded.searchParams.get('X-Amz-Date'), '20231114T221320Z')
+  assert.ok(now + Number(bounded.searchParams.get('X-Amz-Expires')) * 1000 <= deadline)
 } finally {
   Date.now = originalNow
 }

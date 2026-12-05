@@ -149,6 +149,7 @@ type PresignOptions = {
   expiresAt?: number
   query?: Record<string, string>
   contentLength?: number
+  signedAt?: Date
 }
 
 /** Create a SigV4 URL whose server-side expiry cannot exceed expiresAt. */
@@ -168,15 +169,17 @@ export function presignS3GetUrl(
   options: { expiresAt?: number; expiresSeconds?: number; query?: Record<string, string> } = {}
 ): string | null {
   const now = Date.now()
-  const requested =
-    options.expiresAt === undefined
-      ? Math.min(options.expiresSeconds ?? 60, 300)
-      : Math.floor((options.expiresAt - now) / 1000)
+  if (options.expiresAt !== undefined && options.expiresAt - now < 1000) return null
+  const maxUntilDeadline = options.expiresAt === undefined
+    ? 300
+    : Math.floor(options.expiresAt / 1000) - Math.floor(now / 1000)
+  const requested = Math.min(options.expiresSeconds ?? 60, maxUntilDeadline, 300)
   if (!Number.isSafeInteger(requested) || requested < 1) return null
   return presignS3Request(config, key, {
     method: 'GET',
     query: options.query ?? {},
-    expiresSeconds: Math.min(requested, 300),
+    expiresSeconds: requested,
+    signedAt: new Date(now),
   })
 }
 
@@ -185,7 +188,7 @@ function presignS3Request(
   key: string,
   options: PresignOptions & { method: 'GET' | 'PUT' }
 ): string {
-  const now = new Date()
+  const now = options.signedAt ?? new Date()
   const amzDate =
     now
       .toISOString()
