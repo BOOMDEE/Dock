@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 type Mode = 'regular' | 'everyonedrop'
 type UploadResult = { size: number; expiresAt: number | null; downloadPath: string }
 type PartUrl = { PartNumber: number; url: string }
+type InitiatedUpload = { key: string; uploadId: string; partSize: number; sessionToken?: string }
 
 const limits: Record<Mode, number> = { regular: 10 * 1024 * 1024, everyonedrop: 2 * 1024 * 1024 * 1024 }
 const partSize = 8 * 1024 * 1024
@@ -67,16 +68,16 @@ export default function UploadPanel() {
       const initiateResponse = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'initiate', mode, filename: file.name, contentType: file.type || 'application/octet-stream' }),
+        body: JSON.stringify({ action: 'initiate', mode, filename: file.name, contentType: file.type || 'application/octet-stream', totalBytes: file.size }),
       })
       if (!initiateResponse.ok) throw new Error(await apiError(initiateResponse, '无法开始上传。'))
-      const initiated = await initiateResponse.json()
+      const initiated = (await initiateResponse.json()) as InitiatedUpload
       const count = Math.ceil(file.size / initiated.partSize)
       const partNumbers = Array.from({ length: count }, (_, index) => index + 1)
       const urlResponse = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'part-urls', key: initiated.key, uploadId: initiated.uploadId, partNumbers }),
+        body: JSON.stringify({ action: 'part-urls', key: initiated.key, uploadId: initiated.uploadId, partNumbers, ...(initiated.sessionToken ? { sessionToken: initiated.sessionToken } : {}) }),
       })
       if (!urlResponse.ok) throw new Error(await apiError(urlResponse, '无法取得上传地址。'))
       const { urls } = (await urlResponse.json()) as { urls: PartUrl[] }
@@ -96,7 +97,7 @@ export default function UploadPanel() {
       const completeResponse = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'complete', key: initiated.key, uploadId: initiated.uploadId, parts }),
+        body: JSON.stringify({ action: 'complete', key: initiated.key, uploadId: initiated.uploadId, parts, ...(initiated.sessionToken ? { sessionToken: initiated.sessionToken } : {}) }),
       })
       if (!completeResponse.ok) throw new Error(await apiError(completeResponse, '服务端未能完成上传。'))
       const completed = (await completeResponse.json()) as UploadResult
