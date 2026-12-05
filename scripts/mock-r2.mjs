@@ -10,21 +10,27 @@ const objects = new Map([
   ['shared/百分%报告.txt', Buffer.from('literal percent filename', 'utf8')],
   ['shared/readme.txt', Buffer.from('readme from local mock', 'utf8')],
   ['shared/extra.json', Buffer.from('{"ok":true}', 'utf8')],
+  ['shared/zz冲突', Buffer.from('file wins over same-name directory', 'utf8')],
+  ['shared/zz冲突/子项.txt', Buffer.from('directory child', 'utf8')],
+  ['shared/zz空目录/', Buffer.alloc(0)],
 ])
-const xml = value => `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>dock-test</Name>${value}</ListBucketResult>`
-const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c])
+const xml = value =>
+  `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>dock-test</Name>${value}</ListBucketResult>`
+const esc = value =>
+  String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]))
 const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.readFileSync(keyFile) }, (req, res) => {
   const u = new URL(req.url, `https://${req.headers.host}`)
   const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent)
   const bucket = parts.shift()
-  if (bucket !== 'dock-test' || req.method !== 'GET') return res.writeHead(404).end()
+  if (bucket !== 'dock-test' || !['GET', 'HEAD'].includes(req.method)) return res.writeHead(404).end()
   if (!parts.length) {
     const prefix = u.searchParams.get('prefix') || ''
     const delimiter = u.searchParams.get('delimiter')
     const token = u.searchParams.get('continuation-token')
     const all = [...objects.keys()].filter(k => k.startsWith(prefix)).sort()
     const pageSize = 2
-    const start = token === 'page-3' ? pageSize * 2 : token === 'page-2' ? pageSize : 0
+    const start =
+      token === 'page-4' ? pageSize * 3 : token === 'page-3' ? pageSize * 2 : token === 'page-2' ? pageSize : 0
     const page = all.slice(start, start + pageSize)
     const common = new Set()
     const contents = []
@@ -32,20 +38,41 @@ const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.rea
       const rest = key.slice(prefix.length)
       const slash = rest.indexOf('/')
       if (delimiter && slash >= 0) common.add(prefix + rest.slice(0, slash + 1))
-      else contents.push(`<Contents><Key>${esc(key)}</Key><Size>${objects.get(key).length}</Size><LastModified>2026-01-01T00:00:00.000Z</LastModified></Contents>`)
+      else
+        contents.push(
+          `<Contents><Key>${esc(key)}</Key><Size>${
+            objects.get(key).length
+          }</Size><LastModified>2026-01-01T00:00:00.000Z</LastModified></Contents>`
+        )
     }
     const truncated = start + pageSize < all.length
-    const nextToken = start === 0 ? 'page-2' : 'page-3'
-    const body = xml(`<IsTruncated>${truncated}</IsTruncated>${truncated ? `<NextContinuationToken>${nextToken}</NextContinuationToken>` : ''}${[...common].map(p => `<CommonPrefixes><Prefix>${esc(p)}</Prefix></CommonPrefixes>`).join('')}${contents.join('')}`)
+    const nextToken = `page-${start / pageSize + 2}`
+    const body = xml(
+      `<IsTruncated>${truncated}</IsTruncated>${
+        truncated ? `<NextContinuationToken>${nextToken}</NextContinuationToken>` : ''
+      }${[...common].map(p => `<CommonPrefixes><Prefix>${esc(p)}</Prefix></CommonPrefixes>`).join('')}${contents.join(
+        ''
+      )}`
+    )
     res.writeHead(200, { 'content-type': 'application/xml', 'content-length': Buffer.byteLength(body) }).end(body)
     return
   }
   const key = [bucket, ...parts].slice(1).join('/')
   const full = objects.get(key)
   if (!full) return res.writeHead(404).end()
+  if (req.method === 'HEAD') {
+    const headers = {
+      'content-type': key.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/octet-stream',
+      'content-length': full.length,
+    }
+    return res.writeHead(200, headers).end()
+  }
   const range = req.headers.range
   let body = full
-  const headers = { 'content-type': key.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/octet-stream', 'accept-ranges': 'bytes' }
+  const headers = {
+    'content-type': key.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/octet-stream',
+    'accept-ranges': 'bytes',
+  }
   if (range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range)
     if (!match) return res.writeHead(416).end()

@@ -21,6 +21,13 @@ const contentTypes: Record<string, string> = {
   '.webm': 'video/webm',
   '.m4a': 'audio/mp4',
 }
+
+function contentDisposition(filename: string) {
+  const safe = filename.replace(/[\u0000-\u001f\u007f]/g, '_').replace(/[\\"\r\n]/g, '_').slice(0, 240) || 'download'
+  const encoded = encodeURIComponent(safe).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+  return `attachment; filename*=UTF-8''${encoded}`
+}
+
 export const config = { api: { responseLimit: false } }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -42,6 +49,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!object.Body) return res.status(404).json({ error: 'Object not found.' })
     const ext = '.' + (key.split('.').pop() || '').toLowerCase()
     res.setHeader('Content-Type', object.ContentType || contentTypes[ext] || 'application/octet-stream')
+    if (req.query.download === '1') {
+      res.setHeader('Content-Disposition', contentDisposition(key.split('/').pop() || 'download'))
+    }
     if (typeof object.ContentLength === 'number') {
       res.setHeader('Content-Length', String(object.ContentLength))
       res.setHeader('Accept-Ranges', 'bytes')

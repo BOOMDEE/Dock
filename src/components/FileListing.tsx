@@ -244,7 +244,7 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
           url: buildPathApiUrl(
             '/api/raw',
             `${path === '/' ? '' : path}/${encodeURIComponent(c.name)}`,
-            { odpt: hashedToken ?? undefined }
+            { odpt: hashedToken ?? undefined, download: '1' }
           ),
         }))
 

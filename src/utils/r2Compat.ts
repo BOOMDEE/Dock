@@ -1,10 +1,14 @@
-import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
+import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
 import { getR2ServerConfig, makeScopedPrefix, normalizeRelativePrefix } from './r2Server'
 
 // Next.js has already decoded query parameters once; decoding again corrupts literal '%' and encoded names.
 export function cleanPath(value: unknown): string {
   if (typeof value !== 'string') return ''
-  return value.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).join('/')
+  return value
+    .replace(/^\/+|\/+$/g, '')
+    .split('/')
+    .filter(Boolean)
+    .join('/')
 }
 
 // Directory listing prefixes always end in '/', preventing `a` from matching `ab`.
@@ -47,7 +51,12 @@ export async function listAllObjects(path: string, continuationToken?: string) {
       ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
     })
   )
-  return { config, prefix, objects: (page.Contents ?? []) as ListedObject[], next: page.IsTruncated ? page.NextContinuationToken : undefined }
+  return {
+    config,
+    prefix,
+    objects: (page.Contents ?? []) as ListedObject[],
+    next: page.IsTruncated ? page.NextContinuationToken : undefined,
+  }
 }
 
 export async function listAllObjectsFully(path: string) {
@@ -68,6 +77,18 @@ export async function getObjectForPath(path: string, range?: string) {
   return {
     config,
     key,
-    object: await config.client.send(new GetObjectCommand({ Bucket: config.bucket, Key: key, ...(range ? { Range: range } : {}) })),
+    object: await config.client.send(
+      new GetObjectCommand({ Bucket: config.bucket, Key: key, ...(range ? { Range: range } : {}) })
+    ),
+  }
+}
+
+export async function headObjectForPath(path: string) {
+  const config = getR2ServerConfig()
+  const key = keyForObjectPath(path, config.rootPrefix)
+  return {
+    config,
+    key,
+    object: await config.client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key })),
   }
 }

@@ -163,7 +163,7 @@ const FolderListLayout = ({
               <a
                 title={t('Download file')}
                 className="cursor-pointer rounded px-1.5 py-1 hover:bg-gray-300 dark:hover:bg-gray-600"
-                href={buildPathApiUrl('/api/raw', getItemPath(c.name), { odpt: hashedToken ?? undefined })}
+                href={buildPathApiUrl('/api/raw', getItemPath(c.name), { odpt: hashedToken ?? undefined, download: '1' })}
               >
                 <FontAwesomeIcon icon={['far', 'arrow-alt-circle-down']} />
               </a>

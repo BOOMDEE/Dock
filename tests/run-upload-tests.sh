@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 out="$(mktemp -d /tmp/dock-upload-tests.XXXXXX)"
-NODE_PATH="${PWD}/node_modules" npx tsc src/utils/uploadServer.ts src/utils/pathQuery.ts src/utils/searchVisibility.ts src/pages/api/upload/index.ts tests/uploadValidation.test.ts tests/uploadSecurity.test.ts tests/uploadAbort.test.ts tests/pathQuery.test.ts --target es2020 --module commonjs --esModuleInterop --skipLibCheck --outDir "$out"
+trap 'rm -rf "$out"' EXIT
+NODE_PATH="${PWD}/node_modules" npx tsc src/utils/uploadServer.ts src/utils/pathQuery.ts src/utils/searchVisibility.ts src/pages/api/upload/index.ts tests/uploadValidation.test.ts tests/uploadSecurity.test.ts tests/uploadAbort.test.ts tests/pathQuery.test.ts tests/downloadPreview.test.ts --target es2020 --module commonjs --esModuleInterop --skipLibCheck --outDir "$out"
 NODE_PATH="${PWD}/node_modules" node "$out/tests/uploadValidation.test.js"
 NODE_PATH="${PWD}/node_modules" node "$out/tests/uploadSecurity.test.js"
 NODE_PATH="${PWD}/node_modules" node "$out/tests/uploadAbort.test.js"
 NODE_PATH="${PWD}/node_modules" node "$out/tests/pathQuery.test.js"
+NODE_PATH="${PWD}/node_modules" node "$out/tests/downloadPreview.test.js"
 printf '%s\n' 'upload unit tests passed'

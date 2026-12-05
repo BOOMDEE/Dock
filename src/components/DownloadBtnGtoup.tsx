@@ -67,6 +67,7 @@ const DownloadButtonGroup = () => {
   const { asPath } = useRouter()
   const hashedToken = getStoredToken(asPath)
   const rawUrl = buildPathApiUrl('/api/raw', asPath, { odpt: hashedToken ?? undefined })
+  const downloadUrl = buildPathApiUrl('/api/raw', asPath, { odpt: hashedToken ?? undefined, download: '1' })
 
   const clipboard = useClipboard()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -78,7 +79,7 @@ const DownloadButtonGroup = () => {
       <CustomEmbedLinkMenu menuOpen={menuOpen} setMenuOpen={setMenuOpen} path={asPath} />
       <div className="flex flex-wrap justify-center gap-2">
         <DownloadButton
-          onClickCallback={() => window.open(rawUrl)}
+          onClickCallback={() => window.open(downloadUrl, '_blank', 'noopener,noreferrer')}
           btnColor="blue"
           btnText={t('Download')}
           btnIcon="file-download"
