@@ -8,7 +8,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.query.raw) return res.status(400).json({ error: 'Use /api/raw for file content.' })
   const path = cleanPath(req.query.path ?? '/')
   try {
-    const { config, prefix, objects } = await listAllObjects(path)
+    const next = typeof req.query.next === 'string' ? req.query.next : undefined
+    const { config, prefix, objects, next: nextCursor } = await listAllObjects(path, next)
     const direct = new Map<string, { files: typeof objects }>()
     const files: any[] = []
     for (const object of objects) {
@@ -29,7 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       lastModifiedDateTime: new Date(0).toISOString(),
     }))
     files.sort((a, b) => a.name.localeCompare(b.name))
-    res.status(200).json({ folder: { value: [...folders, ...files] } })
+    res.status(200).json({ folder: { value: [...folders, ...files] }, ...(nextCursor ? { next: nextCursor } : {}) })
   } catch (error) {
     console.error('R2 listing failed:', error instanceof Error ? error.name : 'UnknownError')
     res.status(502).json({ error: 'Could not load the public file directory.' })
