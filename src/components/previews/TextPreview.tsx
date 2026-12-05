@@ -6,12 +6,13 @@ import Loading from '../Loading'
 import DownloadButtonGroup from '../DownloadBtnGtoup'
 import useFileContent from '../../utils/fetchOnMount'
 import { DownloadBtnContainer, PreviewContainer } from './Containers'
+import { buildPathApiUrl } from '../../utils/pathQuery'
 
 const TextPreview = ({ file }) => {
   const { asPath } = useRouter()
   const { t } = useTranslation()
 
-  const { response: content, error, validating } = useFileContent(`/api/raw?path=${asPath}`, asPath)
+  const { response: content, error, validating } = useFileContent(buildPathApiUrl('/api/raw', asPath), asPath)
   if (error) {
     return (
       <PreviewContainer>

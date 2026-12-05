@@ -12,10 +12,11 @@ import FourOhFour from '../FourOhFour'
 import Loading from '../Loading'
 import DownloadButtonGroup from '../DownloadBtnGtoup'
 import { DownloadBtnContainer, PreviewContainer } from './Containers'
+import { buildPathApiUrl } from '../../utils/pathQuery'
 
 const CodePreview: FC<{ file: any }> = ({ file }) => {
   const { asPath } = useRouter()
-  const { response: content, error, validating } = useFileContent(`/api/raw?path=${asPath}`, asPath)
+  const { response: content, error, validating } = useFileContent(buildPathApiUrl('/api/raw', asPath), asPath)
 
   const theme = useSystemTheme('dark')
   const { t } = useTranslation()

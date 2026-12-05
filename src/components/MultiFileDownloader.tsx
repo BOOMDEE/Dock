@@ -5,6 +5,7 @@ import { useTranslation } from 'next-i18next'
 
 import { fetcher } from '../utils/fetchWithSWR'
 import { getStoredToken } from '../utils/publicRoute'
+import { buildPathApiUrl } from '../utils/pathQuery'
 
 /**
  * A loading toast component with file download progress support
@@ -185,16 +186,14 @@ interface TraverseItem {
  * Error key in the item will contain the error when there is a handleable error.
  */
 export async function* traverseFolder(path: string): AsyncGenerator<TraverseItem, void, undefined> {
-  const hashedToken = undefined
-
   // Generate the task passed to Promise.race to request a folder
   const genTask = async (i: number, path: string, next?: string) => {
     return {
       i,
       path,
       data: await fetcher([
-        next ? `/api/?path=${path}&next=${encodeURIComponent(next)}` : `/api?path=${path}`,
-        hashedToken ?? undefined,
+        buildPathApiUrl('/api/', path, { next }),
+        getStoredToken(path) ?? undefined,
       ]).catch(error => ({ i, path, error })),
     }
   }

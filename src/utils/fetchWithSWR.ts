@@ -4,6 +4,7 @@ import useSWRInfinite from 'swr/infinite'
 import type { OdAPIResponse } from '../types'
 
 import { getStoredToken } from './publicRoute'
+import { buildPathApiUrl } from './pathQuery'
 
 // Common axios fetch function for use with useSWR
 export async function fetcher([url, token]: [url: string, token?: string]): Promise<any> {
@@ -26,7 +27,7 @@ export async function fetcher([url, token]: [url: string, token?: string]): Prom
  * @returns useSWRInfinite API
  */
 export function useProtectedSWRInfinite(path: string = '') {
-  const hashedToken: string | null = null
+  const hashedToken = getStoredToken(path)
 
   /**
    * Next page infinite loading for useSWR
@@ -40,11 +41,11 @@ export function useProtectedSWRInfinite(path: string = '') {
     if (previousPageData && !previousPageData.folder) return null
 
     // First page with no prevPageData
-    if (pageIndex === 0) return [`/api/?path=${path}`, hashedToken]
+    if (pageIndex === 0) return [buildPathApiUrl('/api/', path), hashedToken]
 
     // Add nextPage token to API endpoint
     const next = previousPageData.next
-    return next ? [`/api/?path=${path}&next=${encodeURIComponent(next)}`, hashedToken] : null
+    return next ? [buildPathApiUrl('/api/', path, { next }), hashedToken] : null
   }
 
   // Disable auto-revalidate, these options are equivalent to useSWRImmutable

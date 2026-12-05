@@ -2,56 +2,45 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { GetObjectCommand } from '@aws-sdk/client-s3'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
+import { getR2ServerConfig, isAllowedObjectKey } from '../../../utils/r2Server'
+import { authorizeR2Path, getR2RequestToken, setR2AuthCacheHeaders } from '../../../utils/r2Auth'
 
-import { getR2ServerConfig, isAllowedObjectKey, setPublicReadHeaders } from '../../../utils/r2Server'
-
-export const config = {
-  api: {
-    responseLimit: false,
-  },
-}
+export const config = { api: { responseLimit: false } }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  setPublicReadHeaders(res)
-
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET')
-    res.status(405).json({ error: 'Method not allowed.' })
-    return
+    return res.status(405).json({ error: 'Method not allowed.' })
   }
 
   let config
   try {
     config = getR2ServerConfig()
   } catch {
-    res.status(503).json({ error: 'File browsing is not configured.' })
-    return
+    return res.status(503).json({ error: 'File browsing is not configured.' })
   }
 
   const key = req.query.key
-  if (!isAllowedObjectKey(key, config.rootPrefix)) {
-    res.status(400).json({ error: 'Invalid object key.' })
-    return
+  if (!isAllowedObjectKey(key, config.rootPrefix)) return res.status(400).json({ error: 'Invalid object key.' })
+  const relativePath = key.slice(config.rootPrefix.length)
+  const token = getR2RequestToken(req)
+  const authorization = await authorizeR2Path(relativePath, token)
+  setR2AuthCacheHeaders(res, authorization.protected, token)
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  if (!authorization.allowed) {
+    return res.status(authorization.status ?? 404).json({ error: authorization.status === 401 ? 'Password required.' : 'Object not found.' })
   }
 
   try {
     const object = await config.client.send(new GetObjectCommand({ Bucket: config.bucket, Key: key }))
-    if (!object.Body) {
-      res.status(404).json({ error: 'Object not found.' })
-      return
-    }
+    if (!object.Body) return res.status(404).json({ error: 'Object not found.' })
 
     const filename = (key.split('/').pop() || 'download').replace(/[\u0000-\u001f\u007f]/g, '_')
-    const encodedFilename = encodeURIComponent(filename).replace(
-      /[!'()*]/g,
-      char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
-    )
+    const encodedFilename = encodeURIComponent(filename).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
     res.status(200)
     res.setHeader('Content-Type', 'application/octet-stream')
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodedFilename}`)
-    res.setHeader('X-Content-Type-Options', 'nosniff')
     if (typeof object.ContentLength === 'number') res.setHeader('Content-Length', String(object.ContentLength))
-
     await pipeline(object.Body as Readable, res)
   } catch (error) {
     console.error('File download failed:', error instanceof Error ? error.name : 'UnknownError')

@@ -1,12 +1,20 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { listAllObjects, cleanPath, itemForFile } from '../../utils/r2Compat'
-import { setPublicReadHeaders } from '../../utils/r2Server'
+import { authorizeR2Path, getR2RequestToken, isVisibleWithinAuthorizedRoute, setR2AuthCacheHeaders } from '../../utils/r2Auth'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  setPublicReadHeaders(res)
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed.' })
   if (req.query.raw) return res.status(400).json({ error: 'Use /api/raw for file content.' })
+  if (req.query.path !== undefined && typeof req.query.path !== 'string') return res.status(400).json({ error: 'Path query invalid.' })
+
   const path = cleanPath(req.query.path ?? '/')
+  const token = getR2RequestToken(req)
+  const authorization = await authorizeR2Path(path, token)
+  setR2AuthCacheHeaders(res, authorization.protected, token)
+  if (!authorization.allowed) {
+    return res.status(authorization.status ?? 404).json({ error: authorization.status === 401 ? 'Password required.' : 'Object not found.' })
+  }
+
   try {
     const next = typeof req.query.next === 'string' ? req.query.next : undefined
     const { config, prefix, objects, next: nextCursor } = await listAllObjects(path, next)
@@ -14,6 +22,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const files: any[] = []
     for (const object of objects) {
       if (!object.Key || !object.Key.startsWith(config.rootPrefix) || object.Key.endsWith('/')) continue
+      const relativeObjectPath = object.Key.slice(config.rootPrefix.length)
+      if (!isVisibleWithinAuthorizedRoute(relativeObjectPath, path)) continue
       const relative = object.Key.slice(prefix.length)
       if (!relative) continue
       const slash = relative.indexOf('/')

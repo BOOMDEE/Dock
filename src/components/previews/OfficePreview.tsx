@@ -8,16 +8,17 @@ import DownloadButtonGroup from '../DownloadBtnGtoup'
 import { DownloadBtnContainer } from './Containers'
 import { getBaseUrl } from '../../utils/getBaseUrl'
 import { getStoredToken } from '../../utils/publicRoute'
+import { buildPathApiUrl } from '../../utils/pathQuery'
 
 const OfficePreview: FC<{ file: OdFileObject }> = ({ file }) => {
   const { asPath } = useRouter()
-  const hashedToken = undefined
+  const hashedToken = getStoredToken(asPath)
 
   const docContainer = useRef<HTMLDivElement>(null)
   const [docContainerWidth, setDocContainerWidth] = useState(600)
 
   const docUrl = encodeURIComponent(
-    `${getBaseUrl()}/api/raw?path=${asPath}${hashedToken ? `&odpt=${hashedToken}` : ''}`
+    `${getBaseUrl()}${buildPathApiUrl('/api/raw', asPath, { odpt: hashedToken ?? undefined })}`
   )
 
   useEffect(() => {

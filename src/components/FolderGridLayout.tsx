@@ -10,12 +10,13 @@ import { getBaseUrl } from '../utils/getBaseUrl'
 import { formatModifiedDateTime } from '../utils/fileDetails'
 import { Checkbox, ChildIcon, ChildName, Downloading } from './FileListing'
 import { getStoredToken } from '../utils/publicRoute'
+import { buildPathApiUrl } from '../utils/pathQuery'
 
 const GridItem = ({ c, path }: { c: OdFolderChildren; path: string }) => {
   // We use the generated medium thumbnail for rendering preview images (excluding folders)
-  const hashedToken = undefined
+  const hashedToken = getStoredToken(path)
   const thumbnailUrl =
-    'folder' in c ? null : `/api/thumbnail?path=${path}&size=medium${hashedToken ? `&odpt=${hashedToken}` : ''}`
+    'folder' in c ? null : buildPathApiUrl('/api/thumbnail', path, { size: 'medium', odpt: hashedToken ?? undefined })
 
   // Some thumbnails are broken, so we check for onerror event in the image component
   const [brokenThumbnail, setBrokenThumbnail] = useState(false)
@@ -69,7 +70,7 @@ const FolderGridLayout = ({
   toast,
 }) => {
   const clipboard = useClipboard()
-  const hashedToken = undefined
+  const hashedToken = getStoredToken(path)
 
   const { t } = useTranslation()
 
@@ -151,9 +152,9 @@ const FolderGridLayout = ({
                     className="cursor-pointer rounded px-1.5 py-1 hover:bg-gray-300 dark:hover:bg-gray-600"
                     onClick={() => {
                       clipboard.copy(
-                        `${getBaseUrl()}/api/raw?path=${getItemPath(c.name)}${
-                          hashedToken ? `&odpt=${hashedToken}` : ''
-                        }`
+                        `${getBaseUrl()}${buildPathApiUrl('/api/raw', getItemPath(c.name), {
+                          odpt: hashedToken ?? undefined,
+                        })}`
                       )
                       toast.success(t('Copied raw file permalink.'))
                     }}
@@ -163,9 +164,9 @@ const FolderGridLayout = ({
                   <a
                     title={t('Download file')}
                     className="cursor-pointer rounded px-1.5 py-1 hover:bg-gray-300 dark:hover:bg-gray-600"
-                    href={`${getBaseUrl()}/api/raw?path=${getItemPath(c.name)}${
-                      hashedToken ? `&odpt=${hashedToken}` : ''
-                    }`}
+                    href={`${getBaseUrl()}${buildPathApiUrl('/api/raw', getItemPath(c.name), {
+                      odpt: hashedToken ?? undefined,
+                    })}`}
                   >
                     <FontAwesomeIcon icon={['far', 'arrow-alt-circle-down']} />
                   </a>

@@ -7,6 +7,7 @@ import { useClipboard } from 'use-clipboard-copy'
 import { getBaseUrl } from '../utils/getBaseUrl'
 import { getStoredToken } from '../utils/publicRoute'
 import { getReadablePath } from '../utils/getReadablePath'
+import { buildPathApiUrl } from '../utils/pathQuery'
 
 function LinkContainer({ title, value }: { title: string; value: string }) {
   const clipboard = useClipboard({ copiedTimeout: 1000 })
@@ -37,7 +38,7 @@ export default function CustomEmbedLinkMenu({
 }) {
   const { t } = useTranslation()
 
-  const hashedToken = undefined
+  const hashedToken = getStoredToken(path)
 
   // Focus on input automatically when menu modal opens
   const focusInputRef = useRef<HTMLInputElement>(null)
@@ -46,6 +47,8 @@ export default function CustomEmbedLinkMenu({
   const readablePath = getReadablePath(path)
   const filename = readablePath.substring(readablePath.lastIndexOf('/') + 1)
   const [name, setName] = useState(filename)
+  const linkWithPath = (endpoint: string, routePath: string, encodedPath = false) =>
+    `${getBaseUrl()}${buildPathApiUrl(endpoint, routePath, { odpt: hashedToken ?? undefined }, { encodedPath })}`
 
   return (
     <Transition appear show={menuOpen} as={Fragment}>
@@ -105,21 +108,19 @@ export default function CustomEmbedLinkMenu({
 
                 <LinkContainer
                   title={t('Default')}
-                  value={`${getBaseUrl()}/api/raw?path=${readablePath}${hashedToken ? `&odpt=${hashedToken}` : ''}`}
+                  value={linkWithPath('/api/raw', path)}
                 />
                 <LinkContainer
                   title={t('URL encoded')}
-                  value={`${getBaseUrl()}/api/raw?path=${path}${hashedToken ? `&odpt=${hashedToken}` : ''}`}
+                  value={linkWithPath('/api/raw', path, true)}
                 />
                 <LinkContainer
                   title={t('Customised')}
-                  value={`${getBaseUrl()}/api/name/${name}?path=${readablePath}${
-                    hashedToken ? `&odpt=${hashedToken}` : ''
-                  }`}
+                  value={linkWithPath(`/api/name/${encodeURIComponent(name)}`, path)}
                 />
                 <LinkContainer
                   title={t('Customised and encoded')}
-                  value={`${getBaseUrl()}/api/name/${name}?path=${path}${hashedToken ? `&odpt=${hashedToken}` : ''}`}
+                  value={linkWithPath(`/api/name/${encodeURIComponent(name)}`, path, true)}
                 />
               </div>
             </div>

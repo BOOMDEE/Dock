@@ -95,8 +95,9 @@ export function makeUploadKey(mode: UploadMode): string {
 export function isUploadKey(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 200 && /^(uploads|everyonedrop)\/[0-9a-f-]{36}$/i.test(value)
 }
-export function expiresAtForMode(mode: UploadMode, completedAt = Date.now()): number | undefined {
-  return mode === 'everyonedrop' ? completedAt + SHARE_TTL_MS : undefined
+export function shareExpiresAtFromLastModified(lastModified: Date | undefined | null): number | null {
+  if (!(lastModified instanceof Date) || !Number.isFinite(lastModified.getTime()) || lastModified.getTime() <= 0) return null
+  return lastModified.getTime() + SHARE_TTL_MS
 }
 export function partCountForLength(length: number) {
   return Math.ceil(length / PART_SIZE)

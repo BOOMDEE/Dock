@@ -13,6 +13,7 @@ import { useClipboard } from 'use-clipboard-copy'
 import { getBaseUrl } from '../../utils/getBaseUrl'
 import { getExtension } from '../../utils/getFileIcon'
 import { getStoredToken } from '../../utils/publicRoute'
+import { buildPathApiUrl } from '../../utils/pathQuery'
 
 import { DownloadButton } from '../DownloadBtnGtoup'
 import { DownloadBtnContainer, PreviewContainer } from './Containers'
@@ -78,21 +79,21 @@ const VideoPlayer: FC<{
 
 const VideoPreview: FC<{ file: OdFileObject }> = ({ file }) => {
   const { asPath } = useRouter()
-  const hashedToken = undefined
+  const hashedToken = getStoredToken(asPath)
   const clipboard = useClipboard()
 
   const [menuOpen, setMenuOpen] = useState(false)
   const { t } = useTranslation()
 
   // OneDrive generates thumbnails for its video files, we pick the thumbnail with the highest resolution
-  const thumbnail = `/api/thumbnail?path=${asPath}&size=large${hashedToken ? `&odpt=${hashedToken}` : ''}`
+  const thumbnail = buildPathApiUrl('/api/thumbnail', asPath, { size: 'large', odpt: hashedToken ?? undefined })
 
   // We assume subtitle files are beside the video with the same name, only webvtt '.vtt' files are supported
   const vtt = `${asPath.substring(0, asPath.lastIndexOf('.'))}.vtt`
-  const subtitle = `/api/raw?path=${vtt}${hashedToken ? `&odpt=${hashedToken}` : ''}`
+  const subtitle = buildPathApiUrl('/api/raw', vtt, { odpt: hashedToken ?? undefined })
 
   // We also format the raw video file for the in-browser player as well as all other players
-  const videoUrl = `/api/raw?path=${asPath}${hashedToken ? `&odpt=${hashedToken}` : ''}`
+  const videoUrl = buildPathApiUrl('/api/raw', asPath, { odpt: hashedToken ?? undefined })
 
   const isFlv = getExtension(file.name) === 'flv'
   const {
@@ -137,7 +138,7 @@ const VideoPreview: FC<{ file: OdFileObject }> = ({ file }) => {
           />
           <DownloadButton
             onClickCallback={() => {
-              clipboard.copy(`${getBaseUrl()}/api/raw?path=${asPath}${hashedToken ? `&odpt=${hashedToken}` : ''}`)
+              clipboard.copy(`${getBaseUrl()}${videoUrl}`)
               toast.success(t('Copied direct link to clipboard.'))
             }}
             btnColor="pink"
@@ -152,7 +153,7 @@ const VideoPreview: FC<{ file: OdFileObject }> = ({ file }) => {
           />
 
           <DownloadButton
-            onClickCallback={() => window.open(`iina://weblink?url=${getBaseUrl()}${videoUrl}`)}
+            onClickCallback={() => window.open(`iina://weblink?url=${encodeURIComponent(`${getBaseUrl()}${videoUrl}`)}`)}
             btnText="IINA"
             btnImage="/players/iina.png"
           />

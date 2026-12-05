@@ -1,6 +1,13 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { HeadObjectCommand } from '@aws-sdk/client-s3'
-import { decodeFilenameMetadata, getUploadConfig, isUploadKey, presignS3GetUrl, UPLOAD_FILENAME_METADATA_KEY } from '../../../utils/uploadServer'
+import {
+  decodeFilenameMetadata,
+  getUploadConfig,
+  isUploadKey,
+  presignS3GetUrl,
+  shareExpiresAtFromLastModified,
+  UPLOAD_FILENAME_METADATA_KEY,
+} from '../../../utils/uploadServer'
 export const config = { api: { responseLimit: false } }
 function contentDisposition(filename: string) {
   const safe =
@@ -28,14 +35,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const head = await config.client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }))
     const isShare = key.startsWith('everyonedrop/')
-    const expiresAt = isShare ? Number(head.Metadata?.['dock-expires-at']) : undefined
-    if (
-      isShare &&
-      (!Number.isSafeInteger(expiresAt) || (expiresAt as number) <= 0 || Date.now() >= (expiresAt as number))
-    )
+    const expiresAt = isShare ? shareExpiresAtFromLastModified(head.LastModified) : undefined
+    if (isShare && (typeof expiresAt !== 'number' || Date.now() >= expiresAt)) {
       return res.status(410).json({ error: 'This share link has expired.' })
+    }
     const url = presignS3GetUrl(config, key, {
-      expiresAt,
+      expiresAt: typeof expiresAt === 'number' ? expiresAt : undefined,
       expiresSeconds: 60,
       query: {
         'response-content-type': head.ContentType || 'application/octet-stream',

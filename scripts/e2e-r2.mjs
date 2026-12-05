@@ -35,6 +35,12 @@ try {
   check(x.r.status === 200 && x.body.folder.value.some(i => i.name === '子目录'), 'original UI folder listing handles Chinese directory')
   x = await json('/api/search/?q=%E6%8A%A5%E5%91%8A')
   check(x.r.status === 200 && x.body.some(item => item.name === '报告.txt') && x.body.some(item => item.name === '百分%报告.txt'), 'search finds Chinese and percent filenames')
+  x = await json('/api/search/', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ q: '报告', protectedTokens: {} }),
+  })
+  check(x.r.status === 200 && x.body.some(item => item.name === '报告.txt'), 'POST search accepts protected-token payloads')
   x = await json('/api/item/?id=%E6%A0%B9%E7%9B%AE%E5%BD%95%2F%E6%8A%A5%E5%91%8A.txt')
   check(x.r.status === 200 && x.body.parentReference.id === '根目录', 'item returns parent reference')
   let r = await get('/api/raw?path=%2F%E6%A0%B9%E7%9B%AE%E5%BD%95%2F%E6%8A%A5%E5%91%8A.txt')

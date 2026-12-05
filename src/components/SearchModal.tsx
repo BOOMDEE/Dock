@@ -15,6 +15,7 @@ import { LoadingIcon } from './Loading'
 
 import { getFileIcon } from '../utils/getFileIcon'
 import { fetcher } from '../utils/fetchWithSWR'
+import { getStoredToken, getStoredTokens } from '../utils/publicRoute'
 import siteConfig from '../../config/site.config'
 
 /**
@@ -47,10 +48,11 @@ function mapAbsolutePath(path: string): string {
 function useDriveItemSearch() {
   const [query, setQuery] = useState('')
   const searchDriveItem = async (q: string) => {
-    const { data } = await axios.get<OdSearchResult>(`/api/search/?q=${q}`)
+    const { data } = await axios.post<OdSearchResult>('/api/search/', { q, protectedTokens: getStoredTokens() })
 
     // Map parentReference to the absolute path of the search result
     data.map(item => {
+      if (typeof item.path === 'string' && item.path.startsWith('/')) return
       item['path'] =
         'path' in item.parentReference
           ? // OneDrive International have the path returned in the parentReference field
@@ -113,8 +115,9 @@ function SearchResultItemTemplate({
 }
 
 function SearchResultItemLoadRemote({ result }: { result: OdSearchResult[number] }) {
+  const hashedToken = getStoredToken(result.path ?? '')
   const { data, error }: SWRResponse<OdDriveItem, { status: number; message: any }> = useSWR(
-    [`/api/item/?id=${result.id}`],
+    [`/api/item/?id=${encodeURIComponent(result.id)}`, hashedToken ?? undefined],
     fetcher
   )
 

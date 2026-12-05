@@ -1,4 +1,5 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faCopy, faUpload } from '@fortawesome/free-solid-svg-icons'
 import { useMemo, useState } from 'react'
 
 type Mode = 'regular' | 'everyonedrop'
@@ -322,7 +323,7 @@ export default function UploadPanel() {
           onClick={upload}
           className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <FontAwesomeIcon icon="upload" /> 上传
+          <FontAwesomeIcon icon={faUpload} /> 上传
         </button>
       </div>
       {file && (
@@ -359,7 +360,7 @@ export default function UploadPanel() {
             onClick={copyLink}
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-white dark:border-gray-600 dark:hover:bg-gray-700"
           >
-            <FontAwesomeIcon icon="copy" />
+            <FontAwesomeIcon icon={faCopy} />
             {copied ? '已复制' : '复制链接'}
           </button>
         </div>

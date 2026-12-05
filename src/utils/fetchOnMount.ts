@@ -16,7 +16,7 @@ export default function useFileContent(
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const hashedToken = undefined
+    const hashedToken = getStoredToken(path)
     const url = fetchUrl + (hashedToken ? `&odpt=${hashedToken}` : '')
 
     axios

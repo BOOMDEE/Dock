@@ -1,14 +1,53 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { listAllObjectsFully, itemForFile } from '../../utils/r2Compat'
-import { setPublicReadHeaders } from '../../utils/r2Server'
+import { authorizeR2Path, isVisibleToSearch, setR2AuthCacheHeaders } from '../../utils/r2Auth'
+import { getConfiguredProtectedRoutes } from '../../utils/protectedRouteHandler'
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  setPublicReadHeaders(res)
-  const q = typeof req.query.q === 'string' ? req.query.q.toLowerCase() : ''
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    res.setHeader('Allow', 'GET, POST')
+    return res.status(405).json({ error: 'Method not allowed.' })
+  }
+  const tokenHeader = req.headers['od-protected-tokens']
+  const bodyTokens = req.method === 'POST' ? req.body?.protectedTokens : undefined
+  const hasTokenPayload =
+    typeof tokenHeader === 'string' || (bodyTokens !== null && typeof bodyTokens === 'object' && !Array.isArray(bodyTokens))
+  setR2AuthCacheHeaders(res, hasTokenPayload, null)
+  const bodyQuery = req.method === 'POST' ? req.body?.q : undefined
+  const query = typeof bodyQuery === 'string' ? bodyQuery : req.query.q
+  const q = typeof query === 'string' ? query.toLowerCase().slice(0, 200) : ''
   if (!q) return res.status(200).json([])
   try {
+    const suppliedTokens: Record<string, string> = {}
+    let parsedTokens: unknown = bodyTokens
+    if (typeof tokenHeader === 'string' && tokenHeader.length <= 8192) {
+      try {
+        parsedTokens = JSON.parse(decodeURIComponent(tokenHeader))
+      } catch {
+        // Invalid token lists simply leave protected objects hidden from search.
+      }
+    }
+    if (parsedTokens && typeof parsedTokens === 'object' && !Array.isArray(parsedTokens)) {
+      for (const [route, token] of Object.entries(parsedTokens)) {
+        if (typeof token === 'string' && /^[a-f0-9]{64}$/i.test(token)) suppliedTokens[route] = token
+      }
+    }
+
+    const authorizedRoutes: string[] = []
+    for (const route of getConfiguredProtectedRoutes()) {
+      const token = suppliedTokens[route]
+      if (!token) continue
+      const authorization = await authorizeR2Path(route, token)
+      if (authorization.allowed) authorizedRoutes.push(route)
+    }
+
     const { config, objects } = await listAllObjectsFully('')
     const results = objects
-      .filter(o => o.Key && !o.Key.endsWith('/') && o.Key.slice(config.rootPrefix.length).toLowerCase().includes(q))
+      .filter(o => {
+        if (!o.Key || o.Key.endsWith('/')) return false
+        const relative = o.Key.slice(config.rootPrefix.length)
+        return isVisibleToSearch(relative, authorizedRoutes) && relative.toLowerCase().includes(q)
+      })
       .map(o => {
         const item = itemForFile(o.Key!, config.rootPrefix, o.Size ?? 0, o.LastModified)
         const relative = o.Key!.slice(config.rootPrefix.length)
@@ -20,5 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
       })
     return res.status(200).json(results)
-  } catch { return res.status(502).json({ error: 'Could not search the public file directory.' }) }
+  } catch {
+    return res.status(502).json({ error: 'Could not search the public file directory.' })
+  }
 }

@@ -2,7 +2,6 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
-  CopyObjectCommand,
   CreateMultipartUploadCommand,
   HeadObjectCommand,
   ListPartsCommand,
@@ -18,8 +17,8 @@ import {
   PART_SIZE,
   readUploadSession,
   validateMode,
-  expiresAtForMode,
   UPLOAD_FILENAME_METADATA_KEY,
+  shareExpiresAtFromLastModified,
 } from '../../../utils/uploadServer'
 
 export const config = { api: { bodyParser: { sizeLimit: '32kb' } } }
@@ -181,34 +180,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           MultipartUpload: { Parts: parts.sort((a, b) => a.PartNumber - b.PartNumber) },
         })
       )
-      const completedAt = Date.now()
-      let head = await config.client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: session.key }))
+      const head = await config.client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: session.key }))
       if (head.ContentLength !== session.expectedLength) {
         await abortMultipartUpload(config, session.key, session.uploadId)
         return res.status(502).json({ error: 'Completed object size could not be verified.' })
       }
-      if (session.mode === 'everyonedrop') {
-        const expiresAt = expiresAtForMode(session.mode, completedAt) as number
-        await config.client.send(
-          new CopyObjectCommand({
-            Bucket: config.bucket,
-            Key: session.key,
-            CopySource: `${config.bucket}/${session.key}`,
-            MetadataDirective: 'REPLACE',
-            ContentType: head.ContentType || 'application/octet-stream',
-            Metadata: { ...(head.Metadata ?? {}), 'dock-mode': session.mode, 'dock-expires-at': String(expiresAt) },
-          })
-        )
-        head = await config.client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: session.key }))
-        if (head.ContentLength !== session.expectedLength || Number(head.Metadata?.['dock-expires-at']) !== expiresAt)
-          return res.status(502).json({ error: 'Share expiry could not be verified.' })
-      }
+      const expiresAt = session.mode === 'everyonedrop' ? shareExpiresAtFromLastModified(head.LastModified) : null
+      if (session.mode === 'everyonedrop' && expiresAt === null)
+        return res.status(502).json({ error: 'Share expiry could not be verified.' })
       return res
         .status(200)
         .json({
           key: session.key,
           size: session.expectedLength,
-          expiresAt: session.mode === 'everyonedrop' ? Number(head.Metadata?.['dock-expires-at']) : null,
+          expiresAt,
           downloadPath: `/api/upload/download?key=${encodeURIComponent(session.key)}`,
         })
     }

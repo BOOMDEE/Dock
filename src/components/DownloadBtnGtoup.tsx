@@ -10,6 +10,7 @@ import { useRouter } from 'next/router'
 
 import { getBaseUrl } from '../utils/getBaseUrl'
 import { getStoredToken } from '../utils/publicRoute'
+import { buildPathApiUrl } from '../utils/pathQuery'
 import CustomEmbedLinkMenu from './CustomEmbedLinkMenu'
 
 const btnStyleMap = (btnColor?: string) => {
@@ -64,7 +65,8 @@ export const DownloadButton = ({
 
 const DownloadButtonGroup = () => {
   const { asPath } = useRouter()
-  const hashedToken = undefined
+  const hashedToken = getStoredToken(asPath)
+  const rawUrl = buildPathApiUrl('/api/raw', asPath, { odpt: hashedToken ?? undefined })
 
   const clipboard = useClipboard()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -76,7 +78,7 @@ const DownloadButtonGroup = () => {
       <CustomEmbedLinkMenu menuOpen={menuOpen} setMenuOpen={setMenuOpen} path={asPath} />
       <div className="flex flex-wrap justify-center gap-2">
         <DownloadButton
-          onClickCallback={() => window.open(`/api/raw?path=${asPath}${hashedToken ? `&odpt=${hashedToken}` : ''}`)}
+          onClickCallback={() => window.open(rawUrl)}
           btnColor="blue"
           btnText={t('Download')}
           btnIcon="file-download"
@@ -84,7 +86,7 @@ const DownloadButtonGroup = () => {
         />
         <DownloadButton
           onClickCallback={() => {
-            clipboard.copy(`${getBaseUrl()}/api/raw?path=${asPath}${hashedToken ? `&odpt=${hashedToken}` : ''}`)
+            clipboard.copy(`${getBaseUrl()}${rawUrl}`)
             toast.success(t('Copied direct link to clipboard.'))
           }}
           btnColor="pink"

@@ -14,6 +14,7 @@ import { getPreviewType, preview } from '../utils/getPreviewType'
 import { useProtectedSWRInfinite } from '../utils/fetchWithSWR'
 import { getExtension, getRawExtension, getFileIcon } from '../utils/getFileIcon'
 import { getStoredToken } from '../utils/publicRoute'
+import { buildPathApiUrl } from '../utils/pathQuery'
 import {
   DownloadingToast,
   downloadMultipleFiles,
@@ -155,7 +156,7 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
   }>({})
 
   const router = useRouter()
-  const hashedToken = undefined
+  const hashedToken = getStoredToken(router.asPath)
   const [layout, _] = useLocalStorage('preferredLayout', layouts[0])
 
   const { t } = useTranslation()
@@ -240,7 +241,11 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
         .filter(c => selected[c.id])
         .map(c => ({
           name: c.name,
-          url: `/api/raw?path=${path}/${encodeURIComponent(c.name)}${hashedToken ? `&odpt=${hashedToken}` : ''}`,
+          url: buildPathApiUrl(
+            '/api/raw',
+            `${path === '/' ? '' : path}/${encodeURIComponent(c.name)}`,
+            { odpt: hashedToken ?? undefined }
+          ),
         }))
 
       if (files.length == 1) {
@@ -274,7 +279,11 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
         .filter(c => selected[c.id])
         .map(
           c =>
-            `${baseUrl}/api/raw?path=${path}/${encodeURIComponent(c.name)}${hashedToken ? `&odpt=${hashedToken}` : ''}`
+            `${baseUrl}${buildPathApiUrl(
+              '/api/raw',
+              `${path === '/' ? '' : path}/${encodeURIComponent(c.name)}`,
+              { odpt: hashedToken ?? undefined }
+            )}`
         )
         .join('\n')
     }
@@ -293,10 +302,10 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
             )
             continue
           }
-          const hashedTokenForPath = undefined
+          const hashedTokenForPath = getStoredToken(p)
           yield {
             name: c?.name,
-            url: `/api/raw?path=${p}${hashedTokenForPath ? `&odpt=${hashedTokenForPath}` : ''}`,
+            url: buildPathApiUrl('/api/raw', p, { odpt: hashedTokenForPath ?? undefined }),
             path: p,
             isFolder,
           }
