@@ -25,3 +25,8 @@ The API has bounded JSON bodies and validates key shape, upload mode, part numbe
 ## Dependency note
 
 The repository already includes `@aws-sdk/client-s3`. It does not declare `@aws-sdk/s3-request-presigner`, and this implementation therefore uses a local SigV4 presigner based on Node `crypto` rather than modifying the shared `package.json`. If the deployment standard requires the official presigner package, add it as a direct dependency in the integration branch and replace `presignS3Url`; do not reuse the read-only credential.
+
+## Public regular-upload listing
+`GET /api/upload/list` is the read-only Dock entry point for completed regular uploads. It always uses the server-side `uploads/` prefix, returns at most 50 items per page, and never accepts a caller-controlled prefix; `everyonedrop/` is intentionally excluded. The UI exposes this list below the upload panel without changing the original Dock file browser.
+
+The upload bucket's CORS policy must allow the Dock origin to `PUT` the short-lived part URLs and expose the `ETag` response header. For example, allow only the deployed Dock origin, methods `PUT`, and headers needed by the presigned request; do not use `*` with credentials or make the bucket public. If `ETag` is not exposed, the browser cannot complete the multipart upload even though the part itself was stored.
