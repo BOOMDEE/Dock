@@ -7,6 +7,8 @@ import FileListing from '../components/FileListing'
 import Footer from '../components/Footer'
 import Breadcrumb from '../components/Breadcrumb'
 import SwitchLayout from '../components/SwitchLayout'
+import UploadPanel from '../components/UploadPanel'
+import PublicUploads from '../components/PublicUploads'
 
 export default function Home() {
   return (
@@ -18,6 +20,8 @@ export default function Home() {
       <main className="flex w-full flex-1 flex-col bg-gray-50 dark:bg-gray-800">
         <Navbar />
         <div className="mx-auto w-full max-w-5xl py-4 sm:p-4">
+          <UploadPanel />
+          <PublicUploads />
           <nav className="mb-4 flex items-center justify-between px-4 sm:px-0 sm:pl-1">
             <Breadcrumb />
             <SwitchLayout />
