@@ -10,7 +10,7 @@ export default function Home() {
     <PageShell>
       <Head>
         <title>{siteConfig.title}</title>
-        <meta name="description" content="A password-protected, read-only S3 object browser." />
+        <meta name="description" content="A password-protected file browser." />
       </Head>
       <R2Browser />
     </PageShell>

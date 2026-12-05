@@ -9,7 +9,7 @@ export default function R2Page() {
   return (
     <PageShell>
       <Head>
-        <title>{`R2 · ${siteConfig.title}`}</title>
+        <title>{siteConfig.title}</title>
         <meta name="robots" content="noindex, nofollow" />
       </Head>
       <R2Browser />

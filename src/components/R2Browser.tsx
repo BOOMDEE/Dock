@@ -6,7 +6,6 @@ import toast, { Toaster } from 'react-hot-toast'
 import { useClipboard } from 'use-clipboard-copy'
 import { useTranslation } from 'next-i18next'
 
-import { getFileIcon } from '../utils/getFileIcon'
 import { humanFileSize, formatModifiedDateTime } from '../utils/fileDetails'
 import Loading from './Loading'
 
@@ -182,11 +181,11 @@ const R2Browser = () => {
 
   const copyObjectPath = async (key: string) => {
     clipboard.copy(key)
-    toast.success(t('Object path copied.'))
+    toast.success(t('File path copied.'))
   }
 
   const prefixParts = (listing?.prefix ?? requestedPrefix).split('/').filter(Boolean)
-  const currentFolder = prefixParts[prefixParts.length - 1] ?? t('R2 Browser')
+  const currentFolder = prefixParts[prefixParts.length - 1] ?? 'Dock'
   const breadcrumbs = prefixParts.map((part, index) => ({
     name: part,
     prefix: `${prefixParts.slice(0, index + 1).join('/')}/`,
@@ -196,37 +195,16 @@ const R2Browser = () => {
   return (
     <div className="workspace-page">
       <Toaster position="top-right" />
-      <section className="workspace-hero r2-hero" aria-labelledby="r2-title">
-        <div className="workspace-hero-copy">
-          <div className="workspace-hero-kicker">Cloudflare R2 · S3</div>
-          <h1 id="r2-title" className="workspace-hero-title">
-            {t('R2 Browser')}
-          </h1>
-          <p className="r2-hero-description">{t('Read-only browser for Cloudflare R2 and S3-compatible buckets.')}</p>
-        </div>
-        <div className="workspace-hero-art" aria-hidden="true">
-          <span className="hero-orbit hero-orbit-one" />
-          <span className="hero-orbit hero-orbit-two" />
-          <span className="hero-cloud-mark">
-            <FontAwesomeIcon icon="cloud" />
-          </span>
-        </div>
-      </section>
 
       {accessStatus === 'checking' && <Loading loadingText={t('Loading ...')} />}
 
       {accessStatus === 'unconfigured' && (
         <section className="surface-card r2-message-card" role="status">
           <span className="r2-message-icon">
-            <FontAwesomeIcon icon="cloud" />
+            <FontAwesomeIcon icon={['far', 'file']} />
           </span>
           <div>
             <h2>{t('R2 is not configured.')}</h2>
-            <p>
-              {t(
-                'Add the bucket, Object Read only credentials, and browser password as server-side environment variables. Credentials are never sent to your browser.'
-              )}
-            </p>
           </div>
         </section>
       )}
@@ -280,11 +258,11 @@ const R2Browser = () => {
 
       {accessStatus === 'unlocked' && (
         <>
-          <nav className="workspace-toolbar r2-breadcrumb-toolbar" aria-label="R2 object path">
+          <nav className="workspace-toolbar r2-breadcrumb-toolbar" aria-label="File path">
             <ol className="workspace-breadcrumb no-scrollbar inline-flex min-w-0 items-center gap-1 overflow-x-auto text-sm md:gap-2">
               <li className="flex-shrink-0">
                 <Link href={browserRoute} className="rounded-full px-2 py-1 font-semibold">
-                  R2
+                  Dock
                 </Link>
               </li>
               {breadcrumbs.map((crumb, index) => (
@@ -318,10 +296,10 @@ const R2Browser = () => {
             </div>
           </nav>
 
-          <section className="file-panel" aria-label={t('R2 Browser')}>
+          <section className="file-panel" aria-label="Files">
             <div className="file-panel-header r2-file-panel-header">
               <div className="min-w-0">
-                <div className="file-panel-count">{listing?.bucket ?? t('R2 Browser')}</div>
+                <div className="file-panel-count">Dock</div>
                 <div className="r2-current-folder">{currentFolder}</div>
               </div>
               <div className="r2-search-wrap">
@@ -395,7 +373,7 @@ const R2Browser = () => {
                           title={item.name}
                         >
                           <span className="r2-object-icon">
-                            <FontAwesomeIcon icon={getFileIcon(item.name)} />
+                            <FontAwesomeIcon icon={['far', 'file']} />
                           </span>
                           <span className="truncate">{item.name}</span>
                         </a>
@@ -412,8 +390,8 @@ const R2Browser = () => {
                           <>
                             <button
                               className="md3-icon-button"
-                              title={t('Copy object path')}
-                              aria-label={t('Copy object path')}
+                              title={t('Copy file path')}
+                              aria-label={t('Copy file path')}
                               onClick={() => copyObjectPath(item.key ?? '')}
                             >
                               <FontAwesomeIcon icon={['far', 'copy']} />
