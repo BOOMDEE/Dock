@@ -7,6 +7,7 @@ export const SHARE_TTL_MS = 24 * 60 * 60 * 1000
 export const PART_SIZE = 8 * 1024 * 1024
 export const MAX_PARTS = Math.ceil(EVERYONEDROP_MAX_BYTES / PART_SIZE)
 export const SESSION_TTL_MS = 24 * 60 * 60 * 1000
+export const UPLOAD_FILENAME_METADATA_KEY = 'dock-filename-b64'
 
 export type UploadMode = 'regular' | 'everyonedrop'
 export type UploadConfig = {
@@ -72,7 +73,21 @@ export function safeFilename(value: unknown): string {
     .replace(/[\u0000-\u001f\u007f]/g, '_')
     .replace(/[\\/]/g, '_')
     .trim()
-  return (clean || 'upload').slice(0, 240)
+  return Array.from(clean || 'upload').slice(0, 240).join('')
+}
+export function encodeFilenameMetadata(value: unknown): string {
+  let filename = safeFilename(value)
+  while (Buffer.byteLength(filename, 'utf8') > 768) filename = Array.from(filename).slice(0, -1).join('')
+  return Buffer.from(filename, 'utf8').toString('base64url')
+}
+export function decodeFilenameMetadata(value: unknown, fallback = 'download'): string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 1024 || !/^[A-Za-z0-9_-]+$/.test(value)) return fallback
+  try {
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(value, 'base64url'))
+    return decoded ? safeFilename(decoded) : fallback
+  } catch {
+    return fallback
+  }
 }
 export function makeUploadKey(mode: UploadMode): string {
   return `${mode === 'everyonedrop' ? 'everyonedrop' : 'uploads'}/${randomUUID()}`

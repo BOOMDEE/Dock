@@ -1,5 +1,5 @@
 import assert from 'assert'
-import { EVERYONEDROP_MAX_BYTES, REGULAR_MAX_BYTES, isUploadKey, maxBytesForMode, safeFilename, validateMode } from '../src/utils/uploadServer'
+import { decodeFilenameMetadata, encodeFilenameMetadata, EVERYONEDROP_MAX_BYTES, REGULAR_MAX_BYTES, isUploadKey, maxBytesForMode, safeFilename, validateMode } from '../src/utils/uploadServer'
 
 assert.equal(validateMode('regular'), 'regular')
 assert.equal(validateMode('everyonedrop'), 'everyonedrop')
@@ -9,6 +9,15 @@ assert.equal(maxBytesForMode('everyonedrop'), 2 * 1024 * 1024 * 1024)
 assert.equal(REGULAR_MAX_BYTES, 10 * 1024 * 1024)
 assert.equal(EVERYONEDROP_MAX_BYTES, 2 * 1024 * 1024 * 1024)
 assert.equal(safeFilename('../a\\b\u0000.txt'), '.._a_b_.txt')
+for (const filename of ['中文 文件.txt', 'emoji-😀.png']) {
+  const metadata = encodeFilenameMetadata(filename)
+  assert.match(metadata, /^[A-Za-z0-9_-]+$/)
+  assert.equal(decodeFilenameMetadata(metadata), filename)
+}
+assert.equal(decodeFilenameMetadata('not valid!'), 'download')
+assert.equal(decodeFilenameMetadata('____'), 'download')
+assert.equal(decodeFilenameMetadata(encodeFilenameMetadata('a\u0000b')), 'a_b')
+assert.ok(encodeFilenameMetadata('😀'.repeat(240)).length <= 1024)
 assert.equal(isUploadKey('uploads/123e4567-e89b-12d3-a456-426614174000'), true)
 assert.equal(isUploadKey('everyonedrop/123e4567-e89b-12d3-a456-426614174000'), true)
 assert.equal(isUploadKey('uploads/../../secret'), false)

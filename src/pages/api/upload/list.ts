@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { HeadObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
-import { getUploadConfig } from '../../../utils/uploadServer'
+import { decodeFilenameMetadata, getUploadConfig, UPLOAD_FILENAME_METADATA_KEY } from '../../../utils/uploadServer'
 
 export type PublicUploadItem = {
   key: string
@@ -43,7 +43,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         let name = key.slice('uploads/'.length)
         try {
           const head = await config.client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }))
-          name = head.Metadata?.['dock-filename'] || name
+          name = decodeFilenameMetadata(head.Metadata?.[UPLOAD_FILENAME_METADATA_KEY], name)
         } catch {
           // Listing remains useful if an object disappears between List and Head.
         }

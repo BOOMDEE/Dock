@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { HeadObjectCommand } from '@aws-sdk/client-s3'
-import { getUploadConfig, isUploadKey, presignS3GetUrl } from '../../../utils/uploadServer'
+import { decodeFilenameMetadata, getUploadConfig, isUploadKey, presignS3GetUrl, UPLOAD_FILENAME_METADATA_KEY } from '../../../utils/uploadServer'
 export const config = { api: { responseLimit: false } }
 function contentDisposition(filename: string) {
   const safe =
@@ -39,7 +39,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       expiresSeconds: 60,
       query: {
         'response-content-type': head.ContentType || 'application/octet-stream',
-        'response-content-disposition': contentDisposition(head.Metadata?.['dock-filename'] || 'download'),
+        'response-content-disposition': contentDisposition(decodeFilenameMetadata(head.Metadata?.[UPLOAD_FILENAME_METADATA_KEY])),
       },
     })
     if (!url) return res.status(410).json({ error: 'This share link is too close to expiry.' })
