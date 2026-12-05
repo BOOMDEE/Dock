@@ -1,6 +1,6 @@
 # Dock — Public File Directory
 
-Dock is a simple public, read-only directory for one configured S3-compatible storage bucket. The home page `/` lists the configured directory; `/r2` remains as a compatibility route. Its interface focuses on folders, filenames, search, pagination, and downloads without showing storage-provider details.
+Dock is a public file directory based on the interface of `onedrive-vercel-index`. It reads its configured directory from an S3-compatible bucket and supports anonymous uploads through a separate private bucket. The home page provides browsing, search, previews, downloads, and uploads.
 
 ## Run locally
 
@@ -33,6 +33,12 @@ There is no browser password. All files inside the configured root prefix are pu
 
 Dock does not enumerate buckets or expose its S3 credentials to the browser. Listing results are cached briefly at the edge; files are streamed through the download endpoint.
 
+## Anonymous uploads
+
+Set `UPLOAD_R2_ACCESS_KEY_ID`, `UPLOAD_R2_SECRET_ACCESS_KEY` and a random `UPLOAD_SESSION_SECRET` as server-only secrets. The upload credential must have object read/write access **only** to the private upload bucket. `UPLOAD_R2_BUCKET` defaults to `dock-uploads`; `UPLOAD_R2_ACCOUNT_ID` can be omitted when it is the same as `R2_ACCOUNT_ID`. Never use the read-only directory credential for uploads. See [upload backend](docs/upload-backend.md) for the protocol and operational configuration.
+
+Regular uploads are public and limited to 10 MiB per file. EveryoneDrop accepts up to 2 GiB per file; its share links expire 24 hours after upload completion. Configure the upload bucket lifecycle to expire `everyonedrop/` objects after one day and abort incomplete multipart uploads. Physical deletion is asynchronous and is not guaranteed at the exact link-expiration time. Anonymous uploads can incur storage and request charges; apply rate limiting and monitor usage.
+
 ## Development checks
 
 ```bash
@@ -51,7 +57,7 @@ pnpm build
 
 # Dock — 公开文件目录
 
-Dock 是一个简单、公开、只读的 S3 兼容存储目录。主页 `/` 显示配置的文件夹；`/r2` 作为旧入口保留。界面专注于文件夹、文件名、搜索、分页和下载，不展示底层存储服务名称。
+Dock 是基于 `onedrive-vercel-index` 界面的公开文件目录，从 S3 兼容存储桶读取文件，并使用独立私有桶处理匿名上传。主页支持浏览、搜索、预览、下载和上传。
 
 ## 本地运行
 
@@ -83,6 +89,12 @@ pnpm dev
 无需设置浏览器密码。配置根目录下的文件均可被公开列出和下载，因此不要将 Dock 指向私密资料。所有访问密钥必须保留在服务端，绝不能使用 `NEXT_PUBLIC_` 前缀。不要将真实配置写入源码、`README.md`、`.env.example`、截图或 Git 提交。`.gitignore` 会忽略本地 `.env*` 文件，但保留空值模板 `.env.example`。
 
 Dock 不会列出存储桶，也不会把 S3 凭据发送到浏览器。目录结果会在边缘短暂缓存；文件由下载接口流式传输。
+
+## 匿名上传
+
+将 `UPLOAD_R2_ACCESS_KEY_ID`、`UPLOAD_R2_SECRET_ACCESS_KEY` 和随机生成的 `UPLOAD_SESSION_SECRET` 配置为仅服务端可用的密钥。上传凭据必须仅对**私有上传桶**拥有对象读写权限；`UPLOAD_R2_BUCKET` 默认为 `dock-uploads`，与读取桶使用同一账户时可省略 `UPLOAD_R2_ACCOUNT_ID`。不要将只读目录凭据用于上传。协议和运行配置见[上传后端说明](docs/upload-backend.md)。
+
+普通上传公开，单文件上限为 10 MiB；EveryoneDrop 单文件上限为 2 GiB，分享链接在上传完成后 24 小时失效。应配置上传桶生命周期，使 `everyonedrop/` 对象在一天后到期，并清理未完成的分块上传。实际物理删除是异步的，不能保证恰好在链接失效时完成。匿名上传可能产生存储和请求费用，请设置限流并关注用量。
 
 ## 开发检查
 
