@@ -3,7 +3,7 @@ import { GetObjectCommand } from '@aws-sdk/client-s3'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 
-import { getR2ServerConfig, hasValidR2Session, isAllowedObjectKey } from '../../../utils/r2Server'
+import { getR2ServerConfig, isAllowedObjectKey, setPublicReadHeaders } from '../../../utils/r2Server'
 
 export const config = {
   api: {
@@ -12,8 +12,7 @@ export const config = {
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  res.setHeader('Cache-Control', 'no-store, private')
-  res.setHeader('Vary', 'Cookie')
+  setPublicReadHeaders(res)
 
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET')
@@ -25,12 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     config = getR2ServerConfig()
   } catch {
-    res.status(503).json({ error: 'R2 is not configured.' })
-    return
-  }
-
-  if (!hasValidR2Session(req, config.sessionSecret)) {
-    res.status(401).json({ error: 'Password required.' })
+    res.status(503).json({ error: 'File browsing is not configured.' })
     return
   }
 
@@ -53,15 +47,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
     )
     res.status(200)
-    res.setHeader('Content-Type', object.ContentType || 'application/octet-stream')
+    res.setHeader('Content-Type', 'application/octet-stream')
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodedFilename}`)
     res.setHeader('X-Content-Type-Options', 'nosniff')
     if (typeof object.ContentLength === 'number') res.setHeader('Content-Length', String(object.ContentLength))
 
     await pipeline(object.Body as Readable, res)
   } catch (error) {
-    console.error('R2 object download failed:', error instanceof Error ? error.name : 'UnknownError')
-    if (!res.headersSent) res.status(502).json({ error: 'Could not download the requested object.' })
+    console.error('File download failed:', error instanceof Error ? error.name : 'UnknownError')
+    if (!res.headersSent) res.status(502).json({ error: 'Could not download the requested file.' })
     else res.destroy()
   }
 }

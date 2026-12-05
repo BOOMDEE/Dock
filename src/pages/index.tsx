@@ -10,7 +10,7 @@ export default function Home() {
     <PageShell>
       <Head>
         <title>{siteConfig.title}</title>
-        <meta name="description" content="A password-protected file browser." />
+        <meta name="description" content="Browse and download the files shared in Dock." />
       </Head>
       <R2Browser />
     </PageShell>

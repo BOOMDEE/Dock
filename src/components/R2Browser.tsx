@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, FormEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -19,21 +19,18 @@ type R2Item = {
 }
 
 type R2Listing = {
-  bucket: string
   prefix: string
   items: R2Item[]
   nextCursor: string | null
 }
 
-type AccessStatus = 'checking' | 'locked' | 'unlocked' | 'unconfigured' | 'unavailable'
+type PageStatus = 'checking' | 'ready' | 'unconfigured' | 'unavailable'
 
 const R2Browser = () => {
   const router = useRouter()
   const { t } = useTranslation()
   const clipboard = useClipboard()
-  const [accessStatus, setAccessStatus] = useState<AccessStatus>('checking')
-  const [password, setPassword] = useState('')
-  const [accessError, setAccessError] = useState('')
+  const [pageStatus, setPageStatus] = useState<PageStatus>('checking')
   const [listing, setListing] = useState<R2Listing | null>(null)
   const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -44,30 +41,10 @@ const R2Browser = () => {
   const requestedPrefix = typeof router.query.prefix === 'string' ? router.query.prefix : ''
 
   useEffect(() => {
-    let mounted = true
-    fetch('/api/r2/auth/')
-      .then(async response => {
-        if (!mounted) return
-        if (response.status === 503) {
-          setAccessStatus('unconfigured')
-          return
-        }
-        if (!response.ok) {
-          setAccessStatus('unavailable')
-          return
-        }
-        const result = await response.json()
-        setAccessStatus(result.authenticated ? 'unlocked' : 'locked')
-      })
-      .catch(() => mounted && setAccessStatus('unavailable'))
-    return () => {
-      mounted = false
-    }
-  }, [])
+    if (!router.isReady) return
 
-  useEffect(() => {
-    if (!router.isReady || accessStatus !== 'unlocked') return
     let mounted = true
+    setPageStatus('checking')
     setLoading(true)
     setLoadError('')
     setListing(null)
@@ -77,22 +54,28 @@ const R2Browser = () => {
     fetch(`/api/r2/?${params.toString()}`)
       .then(async response => {
         if (!mounted) return
-        if (response.status === 401) {
-          setAccessStatus('locked')
-          setAccessError(t('Your R2 session has expired. Please enter the password again.'))
+        if (response.status === 503) {
+          setPageStatus('unconfigured')
           return
         }
-        if (!response.ok) throw new Error('R2_LIST_FAILED')
+        if (!response.ok) throw new Error('FILE_LIST_FAILED')
         const result = (await response.json()) as R2Listing
-        setListing(result)
+        if (mounted) {
+          setListing(result)
+          setPageStatus('ready')
+        }
       })
-      .catch(() => mounted && setLoadError(t('Unable to load objects from R2.')))
+      .catch(() => {
+        if (!mounted) return
+        setPageStatus('unavailable')
+        setLoadError(t('Unable to load files.'))
+      })
       .finally(() => mounted && setLoading(false))
 
     return () => {
       mounted = false
     }
-  }, [accessStatus, requestedPrefix, router.isReady, t])
+  }, [requestedPrefix, router.isReady, t])
 
   const visibleItems = useMemo(() => {
     if (!listing) return []
@@ -109,42 +92,6 @@ const R2Browser = () => {
     router.push({ pathname: browserRoute, query: { prefix } })
   }
 
-  const submitPassword = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!password) return
-    setAccessError('')
-    setLoading(true)
-    try {
-      const response = await fetch('/api/r2/auth/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      })
-      const result = await response.json().catch(() => ({}))
-      if (response.status === 503) {
-        setAccessStatus('unconfigured')
-        return
-      }
-      if (!response.ok || !result.authenticated) {
-        setAccessError(
-          response.status === 429
-            ? t('Too many attempts. Try again later.')
-            : response.status === 401
-            ? t('Incorrect access password.')
-            : t('R2 access could not be started.')
-        )
-        return
-      }
-      setPassword('')
-      setListing(null)
-      setAccessStatus('unlocked')
-    } catch {
-      setAccessError(t('R2 access could not be started.'))
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const loadMore = async () => {
     if (!listing?.nextCursor || loadingMore) return
     setLoadingMore(true)
@@ -152,30 +99,13 @@ const R2Browser = () => {
     const params = new URLSearchParams({ prefix: listing.prefix, cursor: listing.nextCursor })
     try {
       const response = await fetch(`/api/r2/?${params.toString()}`)
-      if (response.status === 401) {
-        setAccessStatus('locked')
-        setListing(null)
-        setAccessError(t('Your R2 session has expired. Please enter the password again.'))
-        return
-      }
-      if (!response.ok) throw new Error('R2_PAGE_FAILED')
+      if (!response.ok) throw new Error('FILE_PAGE_FAILED')
       const nextPage = (await response.json()) as R2Listing
       setListing(previous => (previous ? { ...nextPage, items: [...previous.items, ...nextPage.items] } : nextPage))
     } catch {
-      setLoadError(t('Unable to load objects from R2.'))
+      setLoadError(t('Unable to load more files.'))
     } finally {
       setLoadingMore(false)
-    }
-  }
-
-  const logout = async () => {
-    try {
-      await fetch('/api/r2/auth/', { method: 'DELETE' })
-    } finally {
-      setListing(null)
-      setPassword('')
-      setAccessStatus('locked')
-      setAccessError('')
     }
   }
 
@@ -196,69 +126,51 @@ const R2Browser = () => {
     <div className="workspace-page">
       <Toaster position="top-right" />
 
-      {accessStatus === 'checking' && <Loading loadingText={t('Loading ...')} />}
+      <header className="workspace-hero r2-hero">
+        <div className="workspace-hero-copy">
+          <span className="workspace-hero-kicker">{t('Public directory')}</span>
+          <h1 className="workspace-hero-title">Dock</h1>
+          <p className="r2-hero-description">{t('Browse and download the files shared here.')}</p>
+        </div>
+        <div className="workspace-hero-art" aria-hidden="true">
+          <span className="hero-orbit hero-orbit-one" />
+          <span className="hero-orbit hero-orbit-two" />
+          <span className="hero-cloud-mark">
+            <FontAwesomeIcon icon="cloud" />
+          </span>
+        </div>
+      </header>
 
-      {accessStatus === 'unconfigured' && (
+      {pageStatus === 'checking' && <Loading loadingText={t('Loading ...')} />}
+
+      {pageStatus === 'unconfigured' && (
         <section className="surface-card r2-message-card" role="status">
           <span className="r2-message-icon">
             <FontAwesomeIcon icon={['far', 'file']} />
           </span>
           <div>
-            <h2>{t('R2 is not configured.')}</h2>
+            <h2>{t('The file directory is not available yet.')}</h2>
           </div>
         </section>
       )}
 
-      {accessStatus === 'unavailable' && (
+      {pageStatus === 'unavailable' && (
         <section className="surface-card r2-message-card" role="alert">
           <span className="r2-message-icon">
             <FontAwesomeIcon icon="exclamation-circle" />
           </span>
           <div>
-            <h2>{t('R2 access could not be started.')}</h2>
+            <h2>{t('Could not load the public directory.')}</h2>
             <button className="md3-button-tonal mt-4" onClick={() => window.location.reload()}>
-              {t('Restart')}
+              {t('Try again')}
             </button>
           </div>
         </section>
       )}
 
-      {accessStatus === 'locked' && (
-        <section className="surface-card r2-gate-card">
-          <div className="r2-gate-icon">
-            <FontAwesomeIcon icon="key" />
-          </div>
-          <h2>{t('Enter Password')}</h2>
-          <p>{t('This R2 browser is password-protected and read-only.')}</p>
-          <form className="r2-gate-form" onSubmit={submitPassword}>
-            <label htmlFor="r2-access-password">{t('R2 access password')}</label>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <input
-                id="r2-access-password"
-                className="md3-input min-w-0 flex-1"
-                autoFocus
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={event => setPassword(event.target.value)}
-              />
-              <button className="md3-button-primary" type="submit" disabled={!password || loading}>
-                {loading ? <span>{t('Loading ...')}</span> : <span>{t('Unlock R2')}</span>}
-                <FontAwesomeIcon icon="arrow-right" />
-              </button>
-            </div>
-            {accessError && (
-              <p className="r2-error" role="alert">
-                {accessError}
-              </p>
-            )}
-          </form>
-        </section>
-      )}
-
-      {accessStatus === 'unlocked' && (
+      {pageStatus === 'ready' && listing && (
         <>
-          <nav className="workspace-toolbar r2-breadcrumb-toolbar" aria-label="File path">
+          <nav className="workspace-toolbar r2-breadcrumb-toolbar" aria-label={t('File path')}>
             <ol className="workspace-breadcrumb no-scrollbar inline-flex min-w-0 items-center gap-1 overflow-x-auto text-sm md:gap-2">
               <li className="flex-shrink-0">
                 <Link href={browserRoute} className="rounded-full px-2 py-1 font-semibold">
@@ -280,26 +192,15 @@ const R2Browser = () => {
                 </li>
               ))}
             </ol>
-            <div className="r2-session-actions">
-              <span className="r2-readonly-chip">
-                <FontAwesomeIcon icon={['far', 'check-circle']} /> {t('Read only')}
-              </span>
-              <button
-                className="navbar-link"
-                onClick={logout}
-                title={t('Log out of R2')}
-                aria-label={t('Log out of R2')}
-              >
-                <FontAwesomeIcon icon="sign-out-alt" />
-                <span className="hidden sm:inline">{t('Logout')}</span>
-              </button>
-            </div>
+            <span className="r2-readonly-chip">
+              <FontAwesomeIcon icon={['far', 'check-circle']} /> {t('Public · read only')}
+            </span>
           </nav>
 
-          <section className="file-panel" aria-label="Files">
+          <section className="file-panel" aria-label={t('Files')}>
             <div className="file-panel-header r2-file-panel-header">
               <div className="min-w-0">
-                <div className="file-panel-count">Dock</div>
+                <div className="file-panel-count">{t('Files')}</div>
                 <div className="r2-current-folder">{currentFolder}</div>
               </div>
               <div className="r2-search-wrap">
@@ -314,12 +215,10 @@ const R2Browser = () => {
               </div>
             </div>
 
-            {listing && listing.prefix && (
+            {listing.prefix && (
               <button
                 className="r2-up-button"
-                onClick={() =>
-                  openPrefix(prefixParts.slice(0, -1).length ? `${prefixParts.slice(0, -1).join('/')}/` : '')
-                }
+                onClick={() => openPrefix(prefixParts.slice(0, -1).length ? `${prefixParts.slice(0, -1).join('/')}/` : '')}
               >
                 <FontAwesomeIcon icon="arrow-left" /> {t('Up one level')}
               </button>
@@ -332,7 +231,7 @@ const R2Browser = () => {
               </p>
             )}
 
-            {listing && !loading && (
+            {!loading && (
               <>
                 <div className="file-list-header r2-list-header" role="row">
                   <span>{t('Name')}</span>
@@ -425,8 +324,8 @@ const R2Browser = () => {
             )}
           </section>
           <p className="r2-security-note">
-            <FontAwesomeIcon icon="key" />
-            <span>{t('This R2 browser is password-protected and read-only.')}</span>
+            <FontAwesomeIcon icon={['far', 'check-circle']} />
+            <span>{t('Files listed here are publicly readable.')}</span>
           </p>
         </>
       )}

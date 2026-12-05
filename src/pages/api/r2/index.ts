@@ -1,16 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { ListObjectsV2Command } from '@aws-sdk/client-s3'
 
-import {
-  getR2ServerConfig,
-  hasValidR2Session,
-  makeScopedPrefix,
-  normalizeRelativePrefix,
-} from '../../../utils/r2Server'
+import { getR2ServerConfig, makeScopedPrefix, normalizeRelativePrefix, setPublicReadHeaders } from '../../../utils/r2Server'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  res.setHeader('Cache-Control', 'no-store, private')
-  res.setHeader('Vary', 'Cookie')
+  setPublicReadHeaders(res)
 
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET')
@@ -22,12 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     config = getR2ServerConfig()
   } catch {
-    res.status(503).json({ error: 'R2 is not configured.' })
-    return
-  }
-
-  if (!hasValidR2Session(req, config.sessionSecret)) {
-    res.status(401).json({ error: 'Password required.' })
+    res.status(503).json({ error: 'File browsing is not configured.' })
     return
   }
 
@@ -85,13 +74,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .sort((a, b) => a.name.localeCompare(b.name))
 
     res.status(200).json({
-      bucket: config.bucket,
       prefix: relativePrefix,
       items: [...folders, ...files],
       nextCursor: response.IsTruncated ? response.NextContinuationToken ?? null : null,
     })
   } catch (error) {
-    console.error('R2 object listing failed:', error instanceof Error ? error.name : 'UnknownError')
-    res.status(502).json({ error: 'Could not read the configured R2 bucket.' })
+    console.error('File listing failed:', error instanceof Error ? error.name : 'UnknownError')
+    res.status(502).json({ error: 'Could not load the public file directory.' })
   }
 }
