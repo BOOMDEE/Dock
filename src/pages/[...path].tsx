@@ -1,16 +1,18 @@
 import Head from 'next/head'
 import { useRouter } from 'next/router'
+import { useState } from 'react'
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations'
 
 import siteConfig from '../../config/site.config'
 import Navbar from '../components/Navbar'
-import FileListing from '../components/FileListing'
+import FileListing, { queryToPath } from '../components/FileListing'
 import Footer from '../components/Footer'
 import Breadcrumb from '../components/Breadcrumb'
 import SwitchLayout from '../components/SwitchLayout'
 
 export default function Folders() {
   const { query } = useRouter()
+  const [itemType, setItemType] = useState<{ path: string; isFile: boolean } | null>(null)
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-white dark:bg-gray-900">
@@ -22,10 +24,10 @@ export default function Folders() {
         <Navbar />
         <div className="mx-auto w-full max-w-5xl py-4 sm:p-4">
           <nav className="mb-4 flex items-center justify-between space-x-3 px-4 sm:px-0 sm:pl-1">
-            <Breadcrumb query={query} />
+            <Breadcrumb query={query} isFile={itemType?.path === queryToPath(query) && itemType.isFile} />
             <SwitchLayout />
           </nav>
-          <FileListing query={query} />
+          <FileListing query={query} onItemType={setItemType} />
         </div>
       </main>
 

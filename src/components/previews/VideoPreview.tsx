@@ -14,6 +14,7 @@ import { getBaseUrl } from '../../utils/getBaseUrl'
 import { getExtension } from '../../utils/getFileIcon'
 import { getStoredToken } from '../../utils/publicRoute'
 import { buildPathApiUrl } from '../../utils/pathQuery'
+import { getDisplayName } from '../../utils/displayName'
 
 import { DownloadButton } from '../DownloadBtnGtoup'
 import { DownloadBtnContainer, PreviewContainer } from './Containers'
@@ -81,6 +82,7 @@ const VideoPreview: FC<{ file: OdFileObject }> = ({ file }) => {
   const { asPath } = useRouter()
   const hashedToken = getStoredToken(asPath)
   const clipboard = useClipboard()
+  const displayName = getDisplayName(file.name)
 
   const [menuOpen, setMenuOpen] = useState(false)
   const { t } = useTranslation()
@@ -116,7 +118,7 @@ const VideoPreview: FC<{ file: OdFileObject }> = ({ file }) => {
           <Loading loadingText={t('Loading FLV extension...')} />
         ) : (
           <VideoPlayer
-            videoName={file.name}
+            videoName={displayName}
             videoUrl={videoUrl}
             width={file.video?.width}
             height={file.video?.height}
@@ -153,7 +155,9 @@ const VideoPreview: FC<{ file: OdFileObject }> = ({ file }) => {
           />
 
           <DownloadButton
-            onClickCallback={() => window.open(`iina://weblink?url=${encodeURIComponent(`${getBaseUrl()}${videoUrl}`)}`)}
+            onClickCallback={() =>
+              window.open(`iina://weblink?url=${encodeURIComponent(`${getBaseUrl()}${videoUrl}`)}`)
+            }
             btnText="IINA"
             btnImage="/players/iina.png"
           />

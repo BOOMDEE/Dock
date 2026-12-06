@@ -2,6 +2,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCopy, faUpload } from '@fortawesome/free-solid-svg-icons'
 import { useMemo, useState } from 'react'
 
+import { getDisplayName } from '../utils/displayName'
+
 type Mode = 'regular' | 'everyonedrop'
 type UploadResult = { size: number; expiresAt: number | null; downloadPath: string }
 type PartUrl = { PartNumber: number; contentLength: number; url: string }
@@ -328,7 +330,7 @@ export default function UploadPanel() {
       </div>
       {file && (
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
-          已选择：{file.name}（{readableSize(file.size)}）
+          已选择：{getDisplayName(file.name)}（{readableSize(file.size)}）
         </p>
       )}
       {state === 'uploading' && (

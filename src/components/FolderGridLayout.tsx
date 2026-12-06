@@ -11,6 +11,7 @@ import { formatModifiedDateTime } from '../utils/fileDetails'
 import { Checkbox, ChildIcon, ChildName, Downloading } from './FileListing'
 import { getStoredToken } from '../utils/publicRoute'
 import { buildPathApiUrl } from '../utils/pathQuery'
+import { getDisplayName } from '../utils/displayName'
 
 const GridItem = ({ c, path }: { c: OdFolderChildren; path: string }) => {
   // We use the generated medium thumbnail for rendering preview images (excluding folders)
@@ -29,7 +30,7 @@ const GridItem = ({ c, path }: { c: OdFolderChildren; path: string }) => {
           <img
             className="h-full w-full object-cover object-top"
             src={thumbnailUrl}
-            alt={c.name}
+            alt={getDisplayName(c.name)}
             onError={() => setBrokenThumbnail(true)}
           />
         ) : (
@@ -120,36 +121,42 @@ const FolderGridLayout = ({
             key={c.id}
             className="group relative overflow-hidden rounded transition-all duration-100 hover:bg-gray-100 dark:hover:bg-gray-850"
           >
-            <div className="absolute top-0 right-0 z-10 m-1 rounded bg-white/50 py-0.5 opacity-0 transition-all duration-100 group-hover:opacity-100 dark:bg-gray-900/50">
+            <div className="absolute right-0 top-0 z-10 m-1 rounded bg-white/70 py-0.5 dark:bg-gray-900/70">
               {c.folder ? (
                 <div>
-                  <span
+                  <button
+                    type="button"
                     title={t('Copy folder permalink')}
-                    className="cursor-pointer rounded px-1.5 py-1 hover:bg-gray-300 dark:hover:bg-gray-600"
+                    aria-label={t('Copy folder permalink')}
+                    className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded px-1.5 py-1 hover:bg-gray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-gray-600"
                     onClick={() => {
                       clipboard.copy(`${getBaseUrl()}${getItemPath(c.name)}`)
                       toast(t('Copied folder permalink.'), { icon: '👌' })
                     }}
                   >
                     <FontAwesomeIcon icon={['far', 'copy']} />
-                  </span>
+                  </button>
                   {folderGenerating[c.id] ? (
                     <Downloading title={t('Downloading folder, refresh page to cancel')} style="px-1.5 py-1" />
                   ) : (
-                    <span
+                    <button
+                      type="button"
                       title={t('Download folder')}
-                      className="cursor-pointer rounded px-1.5 py-1 hover:bg-gray-300 dark:hover:bg-gray-600"
+                      aria-label={t('Download folder')}
+                      className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded px-1.5 py-1 hover:bg-gray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-gray-600"
                       onClick={handleFolderDownload(getItemPath(c.name), c.id, c.name)}
                     >
                       <FontAwesomeIcon icon={['far', 'arrow-alt-circle-down']} />
-                    </span>
+                    </button>
                   )}
                 </div>
               ) : (
                 <div>
-                  <span
+                  <button
+                    type="button"
                     title={t('Copy raw file permalink')}
-                    className="cursor-pointer rounded px-1.5 py-1 hover:bg-gray-300 dark:hover:bg-gray-600"
+                    aria-label={t('Copy raw file permalink')}
+                    className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded px-1.5 py-1 hover:bg-gray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-gray-600"
                     onClick={() => {
                       clipboard.copy(
                         `${getBaseUrl()}${buildPathApiUrl('/api/raw', getItemPath(c.name), {
@@ -160,10 +167,10 @@ const FolderGridLayout = ({
                     }}
                   >
                     <FontAwesomeIcon icon={['far', 'copy']} />
-                  </span>
+                  </button>
                   <a
                     title={t('Download file')}
-                    className="cursor-pointer rounded px-1.5 py-1 hover:bg-gray-300 dark:hover:bg-gray-600"
+                    className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded px-1.5 py-1 hover:bg-gray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-gray-600"
                     href={`${getBaseUrl()}${buildPathApiUrl('/api/raw', getItemPath(c.name), {
                       odpt: hashedToken ?? undefined,
                       download: '1',
@@ -175,11 +182,7 @@ const FolderGridLayout = ({
               )}
             </div>
 
-            <div
-              className={`${
-                selected[c.id] ? 'opacity-100' : 'opacity-0'
-              } absolute top-0 left-0 z-10 m-1 rounded bg-white/50 py-0.5 group-hover:opacity-100 dark:bg-gray-900/50`}
-            >
+            <div className="absolute left-0 top-0 z-10 m-1 rounded bg-white/70 py-0.5 dark:bg-gray-900/70">
               {!c.folder && !(c.name === '.password') && (
                 <Checkbox
                   checked={selected[c.id] ? 2 : 0}

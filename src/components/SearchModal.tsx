@@ -13,9 +13,9 @@ import { Dialog, Transition } from '@headlessui/react'
 import type { OdDriveItem, OdSearchResult } from '../types'
 import { LoadingIcon } from './Loading'
 
-import { getFileIcon } from '../utils/getFileIcon'
 import { fetcher } from '../utils/fetchWithSWR'
 import { getStoredToken, getStoredTokens } from '../utils/publicRoute'
+import { getDisplayName, getDisplayPath } from '../utils/displayName'
 import siteConfig from '../../config/site.config'
 
 /**
@@ -99,15 +99,20 @@ function SearchResultItemTemplate({
         disabled ? 'pointer-events-none cursor-not-allowed' : 'cursor-pointer'
       }`}
     >
-      <FontAwesomeIcon icon={driveItem.file ? getFileIcon(driveItem.name) : ['far', 'folder']} />
+      {driveItem.file ? null : <FontAwesomeIcon icon={['far', 'folder']} />}
       <div>
-        <div className="text-sm font-medium leading-8">{driveItem.name}</div>
+        <div
+          className="min-w-0 truncate text-sm font-medium leading-8"
+          title={getDisplayName(driveItem.name, !driveItem.file)}
+        >
+          {getDisplayName(driveItem.name, !driveItem.file)}
+        </div>
         <div
           className={`overflow-hidden truncate font-mono text-xs opacity-60 ${
             itemDescription === 'Loading ...' && 'animate-pulse'
           }`}
         >
-          {itemDescription}
+          {getDisplayPath(itemDescription, Boolean(driveItem.file))}
         </div>
       </div>
     </Link>
@@ -149,7 +154,7 @@ function SearchResultItemLoadRemote({ result }: { result: OdSearchResult[number]
     <SearchResultItemTemplate
       driveItem={result}
       driveItemPath={driveItemPath}
-      itemDescription={decodeURIComponent(driveItemPath)}
+      itemDescription={driveItemPath}
       disabled={false}
     />
   )
@@ -161,12 +166,11 @@ function SearchResultItem({ result }: { result: OdSearchResult[number] }) {
     return <SearchResultItemLoadRemote result={result} />
   } else {
     // path is not an empty string in the search result, such that we can directly render the component as is
-    const driveItemPath = decodeURIComponent(result.path)
     return (
       <SearchResultItemTemplate
         driveItem={result}
         driveItemPath={result.path}
-        itemDescription={driveItemPath}
+        itemDescription={result.path}
         disabled={false}
       />
     )

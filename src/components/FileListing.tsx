@@ -12,7 +12,8 @@ import { useTranslation } from 'next-i18next'
 import useLocalStorage from '../utils/useLocalStorage'
 import { getPreviewType, preview } from '../utils/getPreviewType'
 import { useProtectedSWRInfinite } from '../utils/fetchWithSWR'
-import { getExtension, getRawExtension, getFileIcon } from '../utils/getFileIcon'
+import { getExtension } from '../utils/getFileIcon'
+import { getDisplayName } from '../utils/displayName'
 import { getStoredToken } from '../utils/publicRoute'
 import { buildPathApiUrl } from '../utils/pathQuery'
 import {
@@ -52,7 +53,7 @@ const EPUBPreview = dynamic(() => import('./previews/EPUBPreview'), {
  * @param query Url query property
  * @returns Path string
  */
-const queryToPath = (query?: ParsedUrlQuery) => {
+export const queryToPath = (query?: ParsedUrlQuery) => {
   if (query) {
     const { path } = query
     if (!path) return '/'
@@ -73,20 +74,15 @@ const formatChildName = (name: string) => {
 }
 export const ChildName: FC<{ name: string; folder?: boolean }> = ({ name, folder }) => {
   const original = formatChildName(name)
-  const extension = folder ? '' : getRawExtension(original)
-  const prename = folder ? original : original.substring(0, original.length - extension.length)
-  return (
-    <span className="truncate before:float-right before:content-[attr(data-tail)]" data-tail={extension}>
-      {prename}
-    </span>
-  )
+  return <span className="min-w-0 truncate">{getDisplayName(original, folder)}</span>
 }
 export const ChildIcon: FC<{ child: OdFolderChildren }> = ({ child }) => {
+  if (!child.folder) return null
   const { render, emoji } = renderEmoji(child.name)
   return render ? (
-    <span>{emoji ? emoji[0] : '📁'}</span>
+    <span aria-hidden="true">{emoji ? emoji[0] : '📁'}</span>
   ) : (
-    <FontAwesomeIcon icon={child.file ? getFileIcon(child.name, { video: Boolean(child.video) }) : ['far', 'folder']} />
+    <FontAwesomeIcon icon={['far', 'folder']} />
   )
 }
 
@@ -147,7 +143,10 @@ export const Downloading: FC<{ title: string; style: string }> = ({ title, style
   )
 }
 
-const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
+const FileListing: FC<{
+  query?: ParsedUrlQuery
+  onItemType?: (item: { path: string; isFile: boolean }) => void
+}> = ({ query, onItemType }) => {
   const [selected, setSelected] = useState<{ [key: string]: boolean }>({})
   const [totalSelected, setTotalSelected] = useState<0 | 1 | 2>(0)
   const [totalGenerating, setTotalGenerating] = useState<boolean>(false)
@@ -164,6 +163,10 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
   const path = queryToPath(query)
 
   const { data, error, size, setSize } = useProtectedSWRInfinite(path)
+
+  useEffect(() => {
+    onItemType?.({ path, isFile: Boolean(data?.[0]?.file) })
+  }, [data, path, onItemType])
 
   if (error) {
     // If error includes 403 which means the user has not completed initial setup, redirect to OAuth page
@@ -241,11 +244,10 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
         .filter(c => selected[c.id])
         .map(c => ({
           name: c.name,
-          url: buildPathApiUrl(
-            '/api/raw',
-            `${path === '/' ? '' : path}/${encodeURIComponent(c.name)}`,
-            { odpt: hashedToken ?? undefined, download: '1' }
-          ),
+          url: buildPathApiUrl('/api/raw', `${path === '/' ? '' : path}/${encodeURIComponent(c.name)}`, {
+            odpt: hashedToken ?? undefined,
+            download: '1',
+          }),
         }))
 
       if (files.length == 1) {
@@ -279,11 +281,9 @@ const FileListing: FC<{ query?: ParsedUrlQuery }> = ({ query }) => {
         .filter(c => selected[c.id])
         .map(
           c =>
-            `${baseUrl}${buildPathApiUrl(
-              '/api/raw',
-              `${path === '/' ? '' : path}/${encodeURIComponent(c.name)}`,
-              { odpt: hashedToken ?? undefined }
-            )}`
+            `${baseUrl}${buildPathApiUrl('/api/raw', `${path === '/' ? '' : path}/${encodeURIComponent(c.name)}`, {
+              odpt: hashedToken ?? undefined,
+            })}`
         )
         .join('\n')
     }

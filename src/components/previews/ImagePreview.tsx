@@ -7,6 +7,7 @@ import { PreviewContainer, DownloadBtnContainer } from './Containers'
 import DownloadButtonGroup from '../DownloadBtnGtoup'
 import { getStoredToken } from '../../utils/publicRoute'
 import { buildPathApiUrl } from '../../utils/pathQuery'
+import { getDisplayName } from '../../utils/displayName'
 
 const ImagePreview: FC<{ file: OdFileObject }> = ({ file }) => {
   const { asPath } = useRouter()
@@ -20,7 +21,7 @@ const ImagePreview: FC<{ file: OdFileObject }> = ({ file }) => {
         <img
           className="mx-auto"
           src={imageUrl}
-          alt={file.name}
+          alt={getDisplayName(file.name)}
           width={file.image?.width}
           height={file.image?.height}
         />
