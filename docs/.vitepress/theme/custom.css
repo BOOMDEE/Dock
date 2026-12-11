@@ -1,0 +1,10 @@
+:root {
+  --vp-c-brand-1: #7c3aed;
+  --vp-c-brand-2: #8b5cf6;
+  --vp-c-brand-3: #a78bfa;
+  --vp-home-hero-name-color: #7c3aed;
+}
+
+.VPHomeHero .name { letter-spacing: -0.04em; }
+.VPHomeHero .text { max-width: 720px; }
+.VPButton.brand { border-radius: 999px; }
