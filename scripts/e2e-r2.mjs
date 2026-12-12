@@ -3,8 +3,20 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+import net from 'node:net'
 
 const dir = mkdtempSync(join(tmpdir(), 'dock-r2-e2e-'))
+const getAvailablePort = () =>
+  new Promise(resolve => {
+    const server = net.createServer()
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      const port = typeof address === 'object' && address ? address.port : 0
+      server.close(() => resolve(port))
+    })
+  })
+const mockPort = await getAvailablePort()
+const appPort = await getAvailablePort()
 const cert = join(dir, 'cert.pem')
 const key = join(dir, 'key.pem')
 execFileSync(
@@ -29,18 +41,18 @@ execFileSync(
 const env = {
   ...process.env,
   NODE_TLS_REJECT_UNAUTHORIZED: '0',
-  R2_ENDPOINT: 'https://127.0.0.1:9444',
+  R2_ENDPOINT: `https://127.0.0.1:${mockPort}`,
   R2_ACCESS_KEY_ID: 'local-test',
   R2_SECRET_ACCESS_KEY: 'local-test-secret',
   R2_BUCKET: 'dock-test',
   R2_REGION: 'auto',
   R2_ROOT_PREFIX: 'shared',
 }
-const mock = spawn(process.execPath, ['scripts/mock-r2.mjs', cert, key, '9444'], {
+const mock = spawn(process.execPath, ['scripts/mock-r2.mjs', cert, key, String(mockPort)], {
   env,
   stdio: ['ignore', 'pipe', 'inherit'],
 })
-const app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', '3001'], {
+const app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(appPort)], {
   env,
   stdio: ['ignore', 'pipe', 'inherit'],
 })
@@ -48,7 +60,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 const get = async (path, options = {}) => {
   for (let i = 0; i < 30; i++) {
     try {
-      const response = await fetch(`http://127.0.0.1:3001${path}`, options)
+      const response = await fetch(`http://127.0.0.1:${appPort}${path}`, options)
       return response
     } catch {
       await wait(300)
@@ -68,17 +80,16 @@ try {
   await wait(1500)
   let x = await json('/api/r2?prefix=')
   check(
-    x.r.status === 200 && x.body.items.length === 2 && x.body.nextCursor === 'page-2',
+    x.r.status === 200 && x.body.items.some(item => item.type === 'folder' && item.name === 'aaa') && x.body.nextCursor === 'page-2',
     'R2 listing returns first page and cursor'
   )
   x = await json('/api/r2?prefix=&cursor=page-2')
-  check(
-    x.r.status === 200 && x.body.items.length === 2 && x.body.nextCursor === 'page-3',
-    'R2 listing follows the second-page cursor'
-  )
+  check(x.r.status === 200 && x.body.nextCursor === 'page-3', 'R2 listing follows the second-page cursor')
   x = await json('/api/r2?prefix=&cursor=page-3')
   check(x.r.status === 200 && x.body.nextCursor === 'page-4', 'R2 listing follows the third-page cursor')
   x = await json('/api/r2?prefix=&cursor=page-4')
+  check(x.r.status === 200 && x.body.nextCursor === 'page-5', 'R2 listing follows the fourth-page cursor')
+  x = await json('/api/r2?prefix=&cursor=page-5')
   check(x.r.status === 200 && x.body.nextCursor === null, 'R2 listing terminates after the final page')
   x = await json('/api/?path=%2F%E6%A0%B9%E7%9B%AE%E5%BD%95')
   check(
@@ -97,6 +108,27 @@ try {
     x.r.status === 200 && Array.isArray(x.body.folder?.value) && x.body.folder.value.length === 0,
     'directory marker exposes an empty directory'
   )
+  x = await json('/api/?path=%2Faaa')
+  check(
+    x.r.status === 200 && x.body.folder.value.some(item => item.id === 'aaa/xxx.pdf' && item.name === 'xxx.pdf'),
+    'folder.yaml maps a root object into a virtual folder'
+  )
+  x = await json('/api/?path=%2Faaa%2Fxxx.pdf')
+  check(x.r.status === 200 && x.body.file?.id === 'aaa/xxx.pdf', 'mapped file detail resolves through its virtual path')
+  x = await json('/api/r2?prefix=aaa')
+  check(x.r.status === 200 && x.body.items.some(item => item.type === 'file' && item.name === 'xxx.pdf'), 'MCP directory lists mapped files')
+  x = await json('/api/search/?q=xxx.pdf')
+  check(x.r.status === 200 && x.body.some(item => item.id === 'aaa/xxx.pdf'), 'search returns the mapped virtual path')
+  x = await json('/api/item/?id=aaa%2Fxxx.pdf')
+  check(x.r.status === 200 && x.body.parentReference.id === 'aaa', 'search item detail keeps the mapped parent folder')
+  x = await json('/api/?path=%2Fxxx.pdf')
+  check(x.r.status === 404, 'mapped root source is hidden from its original listing path')
+  x = await json('/api/?path=%2Ffolder.yaml')
+  check(x.r.status === 404, 'folder.yaml is hidden from public directory browsing')
+  let r = await get('/api/raw?path=%2Faaa%2Fxxx.pdf')
+  check(r.status === 200 && (await r.text()) === 'mapped PDF content', 'mapped file downloads from the original root object')
+  r = await get('/api/r2/download?key=aaa%2Fxxx.pdf')
+  check(r.status === 200 && (await r.text()) === 'mapped PDF content', 'MCP download accepts a virtual file path')
   x = await json('/api/?path=%2F%E4%B8%8D%E5%AD%98%E5%9C%A8')
   check(x.r.status === 404, 'missing API path returns 404')
   x = await json('/api/search/?q=%E6%8A%A5%E5%91%8A')
@@ -117,7 +149,7 @@ try {
   )
   x = await json('/api/item/?id=%E6%A0%B9%E7%9B%AE%E5%BD%95%2F%E6%8A%A5%E5%91%8A.txt')
   check(x.r.status === 200 && x.body.parentReference.id === '根目录', 'item returns parent reference')
-  let r = await get('/api/raw?path=%2F%E6%A0%B9%E7%9B%AE%E5%BD%95%2F%E6%8A%A5%E5%91%8A.txt')
+  r = await get('/api/raw?path=%2F%E6%A0%B9%E7%9B%AE%E5%BD%95%2F%E6%8A%A5%E5%91%8A.txt')
   check(r.status === 200 && !r.headers.has('content-disposition') && (await r.text()).startsWith('中文报告内容'), 'raw returns inline object for previews')
   r = await get('/api/raw?path=%2F%E6%A0%B9%E7%9B%AE%E5%BD%95%2F%E6%8A%A5%E5%91%8A.txt&download=1')
   check(

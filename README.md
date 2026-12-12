@@ -96,6 +96,8 @@ Dock 不会列出存储桶，也不会把 S3 凭据发送到浏览器。目录�
 
 普通上传公开，单文件上限为 10 MiB；EveryoneDrop 单文件上限为 2 GiB，分享链接在上传完成后 24 小时失效。应配置上传桶生命周期，使 `everyonedrop/` 对象在一天后到期，并清理未完成的分块上传。实际物理删除是异步的，不能保证恰好在链接失效时完成。匿名上传可能产生存储和请求费用，请设置限流并关注用量。
 
+Dock 支持用根目录的 `folder.yaml` 将文件显示在虚拟文件夹中；配置格式见[文件夹映射说明](docs/folder-manifest.md)。
+
 ## 开发检查
 
 ```bash
@@ -109,3 +111,8 @@ pnpm build
 - [R2 S3 API 兼容性](https://developers.cloudflare.com/r2/api/s3/api/)
 - [R2 API Token 与权限](https://developers.cloudflare.com/r2/api/tokens/)
 - 界面参考：[onedrive-vercel-index](https://github.com/spencerwooo/onedrive-vercel-index)
+
+
+## Dock MCP
+
+Dock 另提供公开只读 MCP 接口：`https://dock.boomdee.dpdns.org/mcp`，无需鉴权。按 IP 限流和每日配额见[使用文档](https://docs.mcp.dock.boomdee.dpdns.org/)；Worker 源码与部署说明见 [`mcp/`](mcp/README.md)。

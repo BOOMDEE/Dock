@@ -1,7 +1,17 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { ListObjectsV2Command } from '@aws-sdk/client-s3'
 import { getR2ServerConfig, makeScopedPrefix, normalizeRelativePrefix } from '../../../utils/r2Server'
+import { headPhysicalObjectForPath, isNotFoundError, loadFolderManifest } from '../../../utils/r2Compat'
+import { mappedChildren } from '../../../utils/folderManifest'
 import { authorizeR2Path, getR2RequestToken, isVisibleWithinAuthorizedRoute, setR2AuthCacheHeaders } from '../../../utils/r2Auth'
+
+type DirectoryFile = {
+  type: 'file'
+  key: string
+  name: string
+  size: number
+  lastModified: string | null
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
@@ -38,28 +48,41 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const prefix = makeScopedPrefix(relativePrefix, config.rootPrefix)
   try {
-    const response = await config.client.send(
-      new ListObjectsV2Command({
-        Bucket: config.bucket,
-        Prefix: prefix,
-        Delimiter: '/',
-        MaxKeys: 100,
-        ...(typeof rawCursor === 'string' && rawCursor ? { ContinuationToken: rawCursor } : {}),
-      })
-    )
+    const [response, manifest] = await Promise.all([
+      config.client.send(
+        new ListObjectsV2Command({
+          Bucket: config.bucket,
+          Prefix: prefix,
+          Delimiter: '/',
+          MaxKeys: 100,
+          ...(typeof rawCursor === 'string' && rawCursor ? { ContinuationToken: rawCursor } : {}),
+        })
+      ),
+      loadFolderManifest(config),
+    ])
+    const folderPath = relativePrefix.replace(/\/+$/, '')
+    const virtualChildren = mappedChildren(manifest, folderPath)
+    const folders = new Map<string, { type: 'folder'; name: string; prefix: string }>()
 
-    const folders = (response.CommonPrefixes ?? [])
-      .map(item => item.Prefix ?? '')
-      .filter(fullPrefix => fullPrefix.startsWith(config.rootPrefix) && fullPrefix !== prefix)
-      .map(fullPrefix => {
-        const relativePath = fullPrefix.slice(config.rootPrefix.length)
-        const name = relativePath.slice(relativePrefix.length).replace(/\/+$/, '')
-        return { type: 'folder' as const, name, prefix: relativePath }
-      })
-      .filter(item => item.name.length > 0 && isVisibleWithinAuthorizedRoute(item.prefix, relativePrefix))
-      .sort((a, b) => a.name.localeCompare(b.name))
+    for (const item of response.CommonPrefixes ?? []) {
+      const fullPrefix = item.Prefix ?? ''
+      if (!fullPrefix.startsWith(config.rootPrefix) || fullPrefix === prefix) continue
+      const relativePath = fullPrefix.slice(config.rootPrefix.length)
+      const name = relativePath.slice(relativePrefix.length).replace(/\/+$/, '')
+      if (name.length > 0 && isVisibleWithinAuthorizedRoute(relativePath, relativePrefix)) {
+        folders.set(name, { type: 'folder', name, prefix: relativePath })
+      }
+    }
+    if (!rawCursor) {
+      for (const name of virtualChildren.folders) {
+        const logicalPath = folderPath ? `${folderPath}/${name}` : name
+        if (isVisibleWithinAuthorizedRoute(logicalPath, relativePrefix)) {
+          folders.set(name, { type: 'folder', name, prefix: logicalPath })
+        }
+      }
+    }
 
-    const files = (response.Contents ?? [])
+    const files: DirectoryFile[] = (response.Contents ?? [])
       .filter(item => typeof item.Key === 'string' && item.Key !== prefix && item.Key.startsWith(config.rootPrefix))
       .map(item => {
         const key = item.Key as string
@@ -73,13 +96,45 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           relativePath,
         }
       })
-      .filter(item => item.name.length > 0 && isVisibleWithinAuthorizedRoute(item.relativePath, relativePrefix))
+      .filter(
+        item =>
+          item.name.length > 0 &&
+          item.relativePath !== 'folder.yaml' &&
+          !manifest.sourceToVirtual.has(item.relativePath) &&
+          isVisibleWithinAuthorizedRoute(item.relativePath, relativePrefix)
+      )
       .map(({ relativePath: _relativePath, ...item }) => item)
-      .sort((a, b) => a.name.localeCompare(b.name))
+    const filesByName = new Map<string, DirectoryFile>()
+    for (const file of files) filesByName.set(file.name, file)
+
+    if (!rawCursor) {
+      const mappedFiles = await Promise.all(
+        virtualChildren.files.map(async entry => {
+          if (!isVisibleWithinAuthorizedRoute(entry.virtualPath, relativePrefix)) return null
+          try {
+            const { key, object } = await headPhysicalObjectForPath(entry.fileName, config)
+            return {
+              type: 'file' as const,
+              key,
+              name: entry.fileName,
+              size: object.ContentLength ?? 0,
+              lastModified: object.LastModified?.toISOString() ?? null,
+            }
+          } catch (error) {
+            if (isNotFoundError(error)) return null
+            throw error
+          }
+        })
+      )
+      for (const file of mappedFiles) if (file) filesByName.set(file.name, file)
+    }
 
     return res.status(200).json({
-      prefix: relativePrefix,
-      items: [...folders, ...files],
+      prefix: folderPath,
+      items: [
+        ...Array.from(folders.values()).sort((a, b) => a.name.localeCompare(b.name)),
+        ...Array.from(filesByName.values()).sort((a, b) => a.name.localeCompare(b.name)),
+      ],
       nextCursor: response.IsTruncated ? response.NextContinuationToken ?? null : null,
     })
   } catch (error) {

@@ -9,6 +9,8 @@ const objects = new Map([
   ['shared/根目录/子目录/资料.md', Buffer.from('# 资料\n内容', 'utf8')],
   ['shared/百分%报告.txt', Buffer.from('literal percent filename', 'utf8')],
   ['shared/readme.txt', Buffer.from('readme from local mock', 'utf8')],
+  ['shared/folder.yaml', Buffer.from('files:\n  "xxx.pdf": aaa\n', 'utf8')],
+  ['shared/xxx.pdf', Buffer.from('mapped PDF content', 'utf8')],
   ['shared/extra.json', Buffer.from('{"ok":true}', 'utf8')],
   ['shared/zz冲突', Buffer.from('file wins over same-name directory', 'utf8')],
   ['shared/zz冲突/子项.txt', Buffer.from('directory child', 'utf8')],
@@ -29,8 +31,8 @@ const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.rea
     const token = u.searchParams.get('continuation-token')
     const all = [...objects.keys()].filter(k => k.startsWith(prefix)).sort()
     const pageSize = 2
-    const start =
-      token === 'page-4' ? pageSize * 3 : token === 'page-3' ? pageSize * 2 : token === 'page-2' ? pageSize : 0
+    const tokenPage = token && /^page-\d+$/.test(token) ? Number(token.slice(5)) : 1
+    const start = Math.max(0, (tokenPage - 1) * pageSize)
     const page = all.slice(start, start + pageSize)
     const common = new Set()
     const contents = []

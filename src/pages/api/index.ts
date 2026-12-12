@@ -1,5 +1,14 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { listAllObjects, cleanPath, headObjectForPath, itemForFile } from '../../utils/r2Compat'
+import {
+  cleanPath,
+  headObjectForPath,
+  headPhysicalObjectForPath,
+  isNotFoundError,
+  itemForFile,
+  listAllObjects,
+  loadFolderManifest,
+} from '../../utils/r2Compat'
+import { isMappedDirectory, mappedChildren } from '../../utils/folderManifest'
 import {
   authorizeR2Path,
   getR2RequestToken,
@@ -13,7 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.query.path !== undefined && typeof req.query.path !== 'string')
     return res.status(400).json({ error: 'Path query invalid.' })
 
-  const path = cleanPath(req.query.path ?? '/')
+  const path = cleanPath(req.query.path ?? '')
   const token = getR2RequestToken(req)
   const authorization = await authorizeR2Path(path, token)
   setR2AuthCacheHeaders(res, authorization.protected, token)
@@ -26,15 +35,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (path) {
       try {
-        const { config, key, object } = await headObjectForPath(path)
+        const { config, key, object, displayPath } = await headObjectForPath(path)
         return res.status(200).json({
-          file: itemForFile(key, config.rootPrefix, object.ContentLength ?? 0, object.LastModified),
+          file: itemForFile(key, config.rootPrefix, object.ContentLength ?? 0, object.LastModified, displayPath),
         })
       } catch (error) {
-        const name = error instanceof Error ? error.name : ''
-        const statusCode = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode
-        if (statusCode !== 404 && name !== 'NoSuchKey' && name !== 'NotFound' && name !== 'NoSuchObject') {
-          console.error('R2 object lookup failed:', name || 'UnknownError')
+        if (!isNotFoundError(error)) {
+          console.error('R2 object lookup failed:', error instanceof Error ? error.name : 'UnknownError')
           return res.status(502).json({ error: 'Could not load the public file directory.' })
         }
       }
@@ -42,34 +49,75 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const next = typeof req.query.next === 'string' ? req.query.next : undefined
     const { config, prefix, objects, next: nextCursor } = await listAllObjects(path, next)
-    if (path && objects.length === 0) return res.status(404).json({ error: 'Object not found.' })
-    const direct = new Map<string, { files: typeof objects }>()
-    const files: any[] = []
+    const manifest = await loadFolderManifest(config)
+    const virtualChildren = mappedChildren(manifest, path)
+    const folders = new Set<string>()
+    const files = new Map<string, ReturnType<typeof itemForFile>>()
+
     for (const object of objects) {
-      if (!object.Key || !object.Key.startsWith(config.rootPrefix) || object.Key.endsWith('/')) continue
+      if (!object.Key || !object.Key.startsWith(config.rootPrefix)) continue
       const relativeObjectPath = object.Key.slice(config.rootPrefix.length)
+      if (relativeObjectPath === 'folder.yaml' || manifest.sourceToVirtual.has(relativeObjectPath)) continue
       if (!isVisibleWithinAuthorizedRoute(relativeObjectPath, path)) continue
       const relative = object.Key.slice(prefix.length)
       if (!relative) continue
       const slash = relative.indexOf('/')
-      if (slash < 0) files.push(itemForFile(object.Key, config.rootPrefix, object.Size ?? 0, object.LastModified))
-      else {
-        const name = relative.slice(0, slash)
-        if (!direct.has(name)) direct.set(name, { files: [] })
+      if (slash < 0) {
+        const file = itemForFile(object.Key, config.rootPrefix, object.Size ?? 0, object.LastModified, relativeObjectPath)
+        files.set(file.id, file)
+      } else {
+        folders.add(relative.slice(0, slash))
       }
     }
-    const folders = Array.from(direct.keys())
+
+    if (!next) {
+      for (const name of virtualChildren.folders) {
+        if (isVisibleWithinAuthorizedRoute(path ? `${path}/${name}` : name, path)) folders.add(name)
+      }
+    }
+
+    if (!next) {
+      const mappedFiles = await Promise.all(
+        virtualChildren.files.map(async entry => {
+          if (!isVisibleWithinAuthorizedRoute(entry.virtualPath, path)) return null
+          try {
+            const { key, config: mappedConfig, object } = await headPhysicalObjectForPath(entry.fileName, config)
+            return itemForFile(
+              key,
+              mappedConfig.rootPrefix,
+              object.ContentLength ?? 0,
+              object.LastModified,
+              entry.virtualPath
+            )
+          } catch (error) {
+            if (isNotFoundError(error)) return null
+            throw error
+          }
+        })
+      )
+      for (const file of mappedFiles) if (file) files.set(file.id, file)
+    }
+
+    const isVirtualFolder = isMappedDirectory(manifest, path)
+    if (path && objects.length === 0 && !isVirtualFolder && files.size === 0 && folders.size === 0) {
+      return res.status(404).json({ error: 'Object not found.' })
+    }
+
+    const folderItems = Array.from(folders)
       .sort((a, b) => a.localeCompare(b))
       .map(name => ({
-        id: `${path}/${name}`,
+        id: path ? `${path}/${name}` : name,
         name,
         folder: { childCount: 0 },
         lastModifiedDateTime: new Date(0).toISOString(),
       }))
-    files.sort((a, b) => a.name.localeCompare(b.name))
-    res.status(200).json({ folder: { value: [...folders, ...files] }, ...(nextCursor ? { next: nextCursor } : {}) })
+
+    return res.status(200).json({
+      folder: { value: [...folderItems, ...Array.from(files.values()).sort((a, b) => a.name.localeCompare(b.name))] },
+      ...(nextCursor ? { next: nextCursor } : {}),
+    })
   } catch (error) {
     console.error('R2 listing failed:', error instanceof Error ? error.name : 'UnknownError')
-    res.status(502).json({ error: 'Could not load the public file directory.' })
+    return res.status(502).json({ error: 'Could not load the public file directory.' })
   }
 }

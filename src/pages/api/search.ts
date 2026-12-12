@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { listAllObjectsFully, itemForFile } from '../../utils/r2Compat'
+import { listAllObjectsFully, itemForFile, getVirtualPathForSource, loadFolderManifest } from '../../utils/r2Compat'
 import { authorizeR2Path, isVisibleToSearch, setR2AuthCacheHeaders } from '../../utils/r2Auth'
 import { getConfiguredProtectedRoutes } from '../../utils/protectedRouteHandler'
 
@@ -42,23 +42,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const { config, objects } = await listAllObjectsFully('')
-    const results = objects
-      .filter(o => {
-        if (!o.Key || o.Key.endsWith('/')) return false
-        const relative = o.Key.slice(config.rootPrefix.length)
-        return isVisibleToSearch(relative, authorizedRoutes) && relative.toLowerCase().includes(q)
+    const manifest = await loadFolderManifest(config)
+    const results = new Map<string, ReturnType<typeof itemForFile> & { path: string; parentReference: { id: string; name: string; path: string } }>()
+
+    for (const object of objects) {
+      if (!object.Key || object.Key.endsWith('/')) continue
+      const physicalPath = object.Key.slice(config.rootPrefix.length)
+      if (manifest.virtualToSource.has(physicalPath)) continue
+      const relative = getVirtualPathForSource(manifest, physicalPath)
+      if (!relative || !isVisibleToSearch(relative, authorizedRoutes) || !relative.toLowerCase().includes(q)) continue
+      const file = itemForFile(object.Key, config.rootPrefix, object.Size ?? 0, object.LastModified, relative)
+      const parent = relative.includes('/') ? relative.slice(0, relative.lastIndexOf('/')) : ''
+      results.set(relative, {
+        ...file,
+        path: `/${relative.split('/').map(encodeURIComponent).join('/')}`,
+        parentReference: { id: parent, name: parent.split('/').pop() || '', path: `drive/root:/${parent}` },
       })
-      .map(o => {
-        const item = itemForFile(o.Key!, config.rootPrefix, o.Size ?? 0, o.LastModified)
-        const relative = o.Key!.slice(config.rootPrefix.length)
-        const parent = relative.includes('/') ? relative.slice(0, relative.lastIndexOf('/')) : ''
-        return {
-          ...item,
-          path: `/${relative.split('/').map(encodeURIComponent).join('/')}`,
-          parentReference: { id: parent, name: parent.split('/').pop() || '', path: `drive/root:/${parent}` },
-        }
-      })
-    return res.status(200).json(results)
+    }
+
+    return res.status(200).json(Array.from(results.values()))
   } catch {
     return res.status(502).json({ error: 'Could not search the public file directory.' })
   }

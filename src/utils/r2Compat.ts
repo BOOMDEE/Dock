@@ -1,5 +1,13 @@
 import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
-import { getR2ServerConfig, makeScopedPrefix, normalizeRelativePrefix } from './r2Server'
+import { getR2ServerConfig, makeScopedPrefix, normalizeRelativePrefix, type R2ServerConfig } from './r2Server'
+import {
+  emptyFolderManifest,
+  MAX_FOLDER_MANIFEST_BYTES,
+  parseFolderManifest,
+  sourceForVirtualPath,
+  virtualPathForSource,
+  type FolderManifest,
+} from './folderManifest'
 
 // Next.js has already decoded query parameters once; decoding again corrupts literal '%' and encoded names.
 export function cleanPath(value: unknown): string {
@@ -26,8 +34,8 @@ export function publicUrlForPath(path: string): string {
   return `/api/raw?path=${encodeURIComponent('/' + cleanPath(path))}`
 }
 
-export function itemForFile(key: string, rootPrefix: string, size = 0, modified?: Date | null) {
-  const path = key.slice(rootPrefix.length)
+export function itemForFile(key: string, rootPrefix: string, size = 0, modified?: Date | null, displayPath?: string) {
+  const path = displayPath ?? key.slice(rootPrefix.length)
   return {
     id: path,
     name: path.split('/').pop() || path,
@@ -40,7 +48,56 @@ export function itemForFile(key: string, rootPrefix: string, size = 0, modified?
 
 type ListedObject = { Key?: string; Size?: number; LastModified?: Date }
 
-// One ListObjectsV2 page. Callers that need complete search/item scans use listAllObjectsFully.
+function isNotFoundError(error: unknown) {
+  const value = error as { name?: string; $metadata?: { httpStatusCode?: number } } | null
+  return value?.$metadata?.httpStatusCode === 404 || ['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(value?.name ?? '')
+}
+
+async function boundedBodyToString(body: unknown, contentLength?: number): Promise<string> {
+  if (!body || (typeof contentLength === 'number' && (!Number.isSafeInteger(contentLength) || contentLength < 0 || contentLength > MAX_FOLDER_MANIFEST_BYTES))) {
+    ;(body as { destroy?: () => void } | null)?.destroy?.()
+    throw new Error('Invalid folder.yaml configuration.')
+  }
+
+  const chunks: Buffer[] = []
+  let total = 0
+  for await (const value of body as AsyncIterable<Uint8Array | string>) {
+    const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value)
+    total += chunk.byteLength
+    if (total > MAX_FOLDER_MANIFEST_BYTES) {
+      ;(body as { destroy?: () => void }).destroy?.()
+      throw new Error('Invalid folder.yaml configuration.')
+    }
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+export async function loadFolderManifest(config: R2ServerConfig = getR2ServerConfig()): Promise<FolderManifest> {
+  try {
+    const response = await config.client.send(new GetObjectCommand({ Bucket: config.bucket, Key: `${config.rootPrefix}folder.yaml` }))
+    return parseFolderManifest(await boundedBodyToString(response.Body, response.ContentLength))
+  } catch (error) {
+    if (isNotFoundError(error)) return emptyFolderManifest()
+    throw error
+  }
+}
+
+export async function headPhysicalObjectForPath(path: string, config: R2ServerConfig = getR2ServerConfig()) {
+  const key = keyForObjectPath(path, config.rootPrefix)
+  return {
+    config,
+    key,
+    object: await config.client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key })),
+  }
+}
+
+async function resolveStoragePath(path: string, config: R2ServerConfig) {
+  const relativePath = cleanPath(path)
+  const manifest = await loadFolderManifest(config)
+  return { manifest, storagePath: sourceForVirtualPath(manifest, relativePath) }
+}
+
 export async function listAllObjects(path: string, continuationToken?: string) {
   const config = getR2ServerConfig()
   const prefix = keyForPath(path, config.rootPrefix)
@@ -73,10 +130,14 @@ export async function listAllObjectsFully(path: string) {
 
 export async function getObjectForPath(path: string, range?: string) {
   const config = getR2ServerConfig()
-  const key = keyForObjectPath(path, config.rootPrefix)
+  const { manifest, storagePath } = await resolveStoragePath(path, config)
+  if (!storagePath) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })
+  const key = keyForObjectPath(storagePath, config.rootPrefix)
   return {
     config,
     key,
+    displayPath: cleanPath(path),
+    manifest,
     object: await config.client.send(
       new GetObjectCommand({ Bucket: config.bucket, Key: key, ...(range ? { Range: range } : {}) })
     ),
@@ -85,10 +146,20 @@ export async function getObjectForPath(path: string, range?: string) {
 
 export async function headObjectForPath(path: string) {
   const config = getR2ServerConfig()
-  const key = keyForObjectPath(path, config.rootPrefix)
+  const { manifest, storagePath } = await resolveStoragePath(path, config)
+  if (!storagePath) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })
+  const key = keyForObjectPath(storagePath, config.rootPrefix)
   return {
     config,
     key,
+    displayPath: cleanPath(path),
+    manifest,
     object: await config.client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key })),
   }
 }
+
+export function getVirtualPathForSource(manifest: FolderManifest, relativePath: string): string | null {
+  return virtualPathForSource(manifest, relativePath)
+}
+
+export { isNotFoundError }
