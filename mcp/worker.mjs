@@ -5,6 +5,7 @@ const MCP_PATHS = new Set(['/mcp', '/mcp/'])
 const MAX_REQUEST_BYTES = 64 * 1024
 const MAX_UPSTREAM_BYTES = 2 * 1024 * 1024
 const MAX_TEXT_FILE_BYTES = 128 * 1024
+const MAX_DOCUMENT_FILE_BYTES = 8 * 1024 * 1024
 const REQUESTS_PER_MINUTE = 30
 const DAILY_UNITS_PER_IP = 500
 const GLOBAL_DAILY_UNITS = 10000
@@ -78,9 +79,20 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   },
+  {
+    name: 'read_file_content',
+    description: 'Extract readable text from a public text file, PDF, or modern Word, PowerPoint, and Excel document. Source file limit: 8 MiB; expanded document data: 500 MiB; returned text: 128 KiB.',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'Relative path of a public text or supported document file.', minLength: 1, maxLength: 1024 } },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  },
 ]
 
-const TOOL_COSTS = { search_files: 10, read_text_file: 5 }
+const TOOL_COSTS = { search_files: 10, read_text_file: 5, read_file_content: 10 }
 
 function jsonResponse(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -233,6 +245,11 @@ function visibleError(error) {
   if (error?.message === 'path-not-a-file') return 'The requested path is not a public file.'
   if (error?.message === 'unsupported-text-file') return 'This file type is not supported by read_text_file.'
   if (error?.message === 'file-too-large') return 'Text files larger than 128 KiB cannot be read through MCP.'
+  if (error?.message === 'unsupported-document-file') return 'This file type is not supported by read_file_content.'
+  if (error?.message === 'document-too-large') return 'Documents larger than 8 MiB cannot be read through MCP.'
+  if (error?.message === 'document-expansion-too-large') return 'The document expands beyond the 500 MiB MCP processing limit.'
+  if (error?.message === 'document-parser-unavailable') return 'The parser Worker for this document type is not deployed or bound.'
+  if (error?.message === 'document-parse-failed') return 'Dock could not extract readable text from this document.'
   if (error?.message === 'body-too-large') return 'The file exceeds the MCP text response limit.'
   if (error?.message === 'Invalid path.' || error?.message === 'A file path is required.' || error?.message === 'This path is not available.') return error.message
   return 'Dock could not complete this read-only request.'
@@ -269,7 +286,97 @@ async function readTextFile(path) {
   return { path: normalized, sizeBytes: new TextEncoder().encode(content).byteLength, content }
 }
 
-async function callTool(name, args = {}) {
+async function readLimitedBytes(stream, maxBytes, limitError = 'document-too-large') {
+  if (!stream) return new Uint8Array()
+  const reader = stream.getReader()
+  const chunks = []
+  let total = 0
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel()
+        throw new Error(limitError)
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
+async function readDocumentBytes(path) {
+  const url = new URL('/api/raw/', DOCK_ORIGIN)
+  url.searchParams.set('path', `/${path}`)
+  const head = await fetch(url.toString(), { method: 'HEAD', headers: { Accept: '*/*' }, redirect: 'manual' })
+  if (!head.ok) {
+    await head.body?.cancel()
+    throw new Error(head.status === 401 || head.status === 404 ? 'public-file-not-found' : 'dock-unavailable')
+  }
+  const announcedLength = Number(head.headers.get('Content-Length'))
+  if (Number.isFinite(announcedLength) && announcedLength > MAX_DOCUMENT_FILE_BYTES) throw new Error('document-too-large')
+  const response = await fetch(url.toString(), { method: 'GET', headers: { Accept: '*/*' }, redirect: 'manual' })
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new Error(response.status === 401 || response.status === 404 ? 'public-file-not-found' : 'dock-unavailable')
+  }
+  return readLimitedBytes(response.body, MAX_DOCUMENT_FILE_BYTES)
+}
+
+async function parseDocumentWithWorker(env, extension, bytes) {
+  const bindingName = extension === 'pdf' ? 'PDF_PARSER'
+    : extension === 'docx' || extension === 'docm' ? 'WORD_PARSER'
+      : extension === 'pptx' || extension === 'pptm' ? 'SLIDES_PARSER'
+        : extension === 'xlsx' || extension === 'xlsm' ? 'SHEETS_PARSER' : null
+  const service = bindingName ? env?.[bindingName] : null
+  if (!service || typeof service.fetch !== 'function') throw new Error('document-parser-unavailable')
+
+  let response
+  try {
+    response = await service.fetch(new Request('https://dock-mcp-parser.internal/parse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Dock-Document-Type': extension },
+      body: bytes,
+    }))
+  } catch {
+    throw new Error('document-parser-unavailable')
+  }
+  const result = await readJsonResponse(response, MAX_UPSTREAM_BYTES)
+  if (!response.ok) throw new Error(typeof result?.error === 'string' ? result.error : 'document-parse-failed')
+  if (typeof result?.content !== 'string' || typeof result?.truncated !== 'boolean') throw new Error('document-parse-failed')
+  return result
+}
+
+async function readFileContent(path, env) {
+  const normalized = await normalizePath(path)
+  const extension = normalized.includes('.') ? normalized.split('.').pop().toLowerCase() : ''
+  if (TEXT_EXTENSIONS.has(extension)) {
+    const text = await readTextFile(normalized)
+    return { ...text, fileType: extension, truncated: false }
+  }
+  const wordExtensions = new Set(['docx', 'docm'])
+  const presentationExtensions = new Set(['pptx', 'pptm'])
+  const spreadsheetExtensions = new Set(['xlsx', 'xlsm'])
+  if (extension !== 'pdf' && !wordExtensions.has(extension) && !presentationExtensions.has(extension) && !spreadsheetExtensions.has(extension)) {
+    throw new Error('unsupported-document-file')
+  }
+
+  const bytes = await readDocumentBytes(normalized)
+  const extracted = await parseDocumentWithWorker(env, extension, bytes)
+  if (!extracted.content.trim()) throw new Error('document-parse-failed')
+  return { path: normalized, fileType: extension, sizeBytes: bytes.length, ...extracted }
+}
+
+async function callTool(name, args = {}, env) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Invalid tool arguments.')
 
   if (name === 'browse_directory') {
@@ -325,6 +432,7 @@ async function callTool(name, args = {}) {
   }
 
   if (name === 'read_text_file') return readTextFile(args.path)
+  if (name === 'read_file_content') return readFileContent(args.path, env)
 
   throw new Error('Unknown tool.')
 }
@@ -405,7 +513,7 @@ async function readRpcMessage(request) {
   }
 }
 
-async function handleRpc(request, message, origin, quota) {
+async function handleRpc(request, message, origin, quota, env) {
   const hasId = Object.prototype.hasOwnProperty.call(message, 'id')
   const id = hasId ? message.id : null
   const responseHeaders = quotaHeaders(quota, origin)
@@ -448,7 +556,7 @@ async function handleRpc(request, message, origin, quota) {
   if (message.method === 'tools/call') {
     if (typeof message.params?.name !== 'string') return rpcError(id, -32602, 'Tool name is required.', undefined, 400, responseHeaders)
     try {
-      const result = await callTool(message.params.name, message.params.arguments || {})
+      const result = await callTool(message.params.name, message.params.arguments || {}, env)
       return jsonResponse({ jsonrpc: '2.0', id, result: resultText(result) }, 200, responseHeaders)
     } catch (error) {
       return jsonResponse({ jsonrpc: '2.0', id, result: resultText(visibleError(error), true) }, 200, responseHeaders)
@@ -524,7 +632,7 @@ export default {
     if (accept && (!accept.includes('application/json') || !accept.includes('text/event-stream'))) {
       return jsonResponse({ error: 'Accept must include application/json and text/event-stream.' }, 406, quotaResponseHeaders)
     }
-    return handleRpc(request, message, origin, quota)
+    return handleRpc(request, message, origin, quota, env)
   },
 }
 

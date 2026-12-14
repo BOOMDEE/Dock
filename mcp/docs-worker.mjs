@@ -5,7 +5,7 @@ const HTML = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Dock MCP 接入说明：公开只读文件目录、限流与每日配额。">
+  <meta name="description" content="Dock MCP 接入说明：公开只读文件目录、文档内容提取、限流与每日配额。">
   <meta name="robots" content="index,follow">
   <title>Dock MCP · 使用文档</title>
   <style>
@@ -23,7 +23,7 @@ const HTML = `<!doctype html>
     <section class="hero">
       <span class="eyebrow"><span class="dot"></span>公开 · 只读 · 无需密钥</span>
       <h1>让 AI 助手<br>找到 Dock 里的文件。</h1>
-      <p>通过 MCP 浏览公开目录、搜索文件、查看元信息、读取小型文本文件或获取下载链接。连接不需要账号或 API Key。</p>
+      <p>通过 MCP 浏览公开目录、搜索文件、查看元信息、读取文本或提取 PDF、Word、PPT、Excel 正文，也可获取下载链接。连接不需要账号或 API Key。</p>
       <div class="endpoint"><div><small>MCP Streamable HTTP endpoint</small><code>${MCP_URL}</code></div><span class="pill">ONLINE</span></div>
     </section>
     <main>
@@ -48,6 +48,7 @@ const HTML = `<!doctype html>
           <article class="tool"><code>get_file_info</code><p>读取文件名、大小和修改时间等公开元信息。</p></article>
           <article class="tool"><code>get_download_link</code><p>生成 Dock 站内下载地址，不返回存储桶地址或密钥。</p></article>
           <article class="tool"><code>read_text_file</code><p>读取常见文本和源代码文件，单文件最多 128 KiB。</p></article>
+          <article class="tool"><code>read_file_content</code><p>提取文本、PDF、现代 Word/PPT/Excel 文档内容；源文件最多 8 MiB、流式展开数据最多 500 MiB、返回正文最多 128 KiB。文档解析由主 Worker 路由到四个私有格式 Worker；它们不并行切割同一个压缩流，也不会增加单请求 CPU 配额。扫描件、加密 PDF 或不兼容的 PDF 编码可能无法提取正文。</p></article>
         </div>
       </section>
       <section class="card" id="limits">
@@ -60,7 +61,7 @@ const HTML = `<!doctype html>
         </div>
         <ul class="unit-list">
           <li>目录浏览、文件信息、下载链接和基础协议请求：各 1 单位。</li>
-          <li>读取文本文件：5 单位；文件搜索：10 单位。</li>
+          <li>读取文本文件：5 单位；解析文件内容和文件搜索：各 10 单位。</li>
           <li>同一 NAT 或共享出口后的客户端共用 IP 配额；全站额度用尽时，服务会在下一个 UTC 日恢复。</li>
         </ul>
       </section>

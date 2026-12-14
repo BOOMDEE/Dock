@@ -1,0 +1,49 @@
+{
+  "project": {
+    "owner": "BOOMDEE",
+    "title": "Dock MCP — 500 MiB streamed document parsing",
+    "visibility": "PUBLIC"
+  },
+  "workers": [
+    {
+      "id": "main",
+      "input": "DEPLOY_MAIN",
+      "kind": "main",
+      "repository": "BOOMDEE/Dock",
+      "script": "dock-mcp",
+      "workingDirectory": "mcp"
+    },
+    {
+      "id": "pdf",
+      "input": "DEPLOY_PDF",
+      "kind": "parser",
+      "repository": "BOOMDEE/dock-mcp-pdf-worker",
+      "script": "dock-mcp-pdf-worker",
+      "binding": "PDF_PARSER"
+    },
+    {
+      "id": "word",
+      "input": "DEPLOY_WORD",
+      "kind": "parser",
+      "repository": "BOOMDEE/dock-mcp-word-worker",
+      "script": "dock-mcp-word-worker",
+      "binding": "WORD_PARSER"
+    },
+    {
+      "id": "slides",
+      "input": "DEPLOY_SLIDES",
+      "kind": "parser",
+      "repository": "BOOMDEE/dock-mcp-slides-worker",
+      "script": "dock-mcp-slides-worker",
+      "binding": "SLIDES_PARSER"
+    },
+    {
+      "id": "sheets",
+      "input": "DEPLOY_SHEETS",
+      "kind": "parser",
+      "repository": "BOOMDEE/dock-mcp-sheets-worker",
+      "script": "dock-mcp-sheets-worker",
+      "binding": "SHEETS_PARSER"
+    }
+  ]
+}

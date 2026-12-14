@@ -1,0 +1,12 @@
+{
+  "name": "dock-mcp-docs",
+  "main": "docs-worker.mjs",
+  "compatibility_date": "2026-12-12",
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "docs.mcp.dock.boomdee.dpdns.org",
+      "custom_domain": true
+    }
+  ]
+}

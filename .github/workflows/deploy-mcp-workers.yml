@@ -1,0 +1,149 @@
+name: Deploy selected Dock MCP Workers
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_main:
+        description: Deploy the client-facing Dock MCP Worker (required for the MCP endpoint)
+        required: true
+        type: boolean
+        default: true
+      deploy_pdf:
+        description: Deploy the private PDF parser Worker
+        required: true
+        type: boolean
+        default: true
+      deploy_word:
+        description: Deploy the private Word parser Worker
+        required: true
+        type: boolean
+        default: true
+      deploy_slides:
+        description: Deploy the private PowerPoint parser Worker
+        required: true
+        type: boolean
+        default: true
+      deploy_sheets:
+        description: Deploy the private Excel parser Worker
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      selected: ${{ steps.select.outputs.selected }}
+      deploy_main: ${{ steps.select.outputs.deploy_main }}
+      parser_count: ${{ steps.select.outputs.parser_count }}
+      parser_matrix: ${{ steps.select.outputs.parser_matrix }}
+    steps:
+      - name: Checkout Dock main repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Detect and validate selected Workers
+        id: select
+        env:
+          DEPLOY_MAIN: ${{ inputs.deploy_main }}
+          DEPLOY_PDF: ${{ inputs.deploy_pdf }}
+          DEPLOY_WORD: ${{ inputs.deploy_word }}
+          DEPLOY_SLIDES: ${{ inputs.deploy_slides }}
+          DEPLOY_SHEETS: ${{ inputs.deploy_sheets }}
+        run: node scripts/prepare-mcp-deploy.mjs
+      - name: Check Cloudflare deployment secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN || secrets.CLOUDFLARE_DOCS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_WORKERS_ACCOUNT_ID || secrets.CLOUDFLARE_DOCS_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Configure CLOUDFLARE_WORKERS_API_TOKEN and CLOUDFLARE_WORKERS_ACCOUNT_ID repository secrets (the existing CLOUDFLARE_DOCS_* names are accepted as fallbacks)."
+            exit 1
+          fi
+      - name: Test main Worker and 500 MiB parser boundaries
+        run: node --check mcp/docs-worker.mjs && npm run test:mcp && npm run test:mcp:stress
+
+  validate_parsers:
+    needs: prepare
+    if: ${{ needs.prepare.outputs.parser_count != '0' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.parser_matrix) }}
+    steps:
+      - name: Checkout selected public parser repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repository }}
+          token: ${{ github.token }}
+          path: parser-worker
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test parser Worker boundary
+        working-directory: parser-worker
+        run: npm test
+
+  deploy_parsers:
+    needs: [prepare, validate_parsers]
+    if: ${{ needs.prepare.outputs.parser_count != '0' && needs.validate_parsers.result == 'success' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.parser_matrix) }}
+    steps:
+      - name: Checkout selected public parser repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repository }}
+          token: ${{ github.token }}
+          path: parser-worker
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy parser Worker
+        working-directory: parser-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN || secrets.CLOUDFLARE_DOCS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_WORKERS_ACCOUNT_ID || secrets.CLOUDFLARE_DOCS_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.jsonc
+
+  deploy_main:
+    needs: [prepare, validate_parsers, deploy_parsers]
+    if: >-
+      ${{
+        always() && needs.prepare.result == 'success' && needs.prepare.outputs.deploy_main == 'true' &&
+        (needs.validate_parsers.result == 'success' || needs.validate_parsers.result == 'skipped') &&
+        (needs.deploy_parsers.result == 'success' || needs.deploy_parsers.result == 'skipped')
+      }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Dock main repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate bindings for selected parser Workers
+        env:
+          WORKER_IDS: ${{ needs.prepare.outputs.selected }}
+        run: node scripts/prepare-mcp-deploy.mjs
+      - name: Deploy main Dock MCP Worker
+        working-directory: mcp
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN || secrets.CLOUDFLARE_DOCS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_WORKERS_ACCOUNT_ID || secrets.CLOUDFLARE_DOCS_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.deploy.jsonc
+      - name: Deploy MCP documentation Worker
+        working-directory: mcp
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN || secrets.CLOUDFLARE_DOCS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_WORKERS_ACCOUNT_ID || secrets.CLOUDFLARE_DOCS_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config docs-wrangler.jsonc
