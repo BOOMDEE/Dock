@@ -157,7 +157,7 @@ test('initialize advertises a read-only Dock MCP server', async () => {
   assert.equal(response.headers.get('X-MCP-RateLimit-Remaining'), '29')
   assert.equal(response.headers.get('X-MCP-Daily-Units-Remaining'), '499')
   const body = await response.json()
-  assert.equal(body.result.serverInfo.name, 'dock-mcp')
+  assert.equal(body.result.serverInfo.name, 'Dock Files')
   assert.deepEqual(body.result.capabilities, { tools: {} })
 })
 

@@ -544,7 +544,7 @@ async function handleRpc(request, message, origin, quota, env) {
       result: {
         protocolVersion: requested || CURRENT_PROTOCOL,
         capabilities: { tools: {} },
-        serverInfo: { name: 'dock-mcp', version: '1.0.0' },
+        serverInfo: { name: 'Dock Files', version: '1.0.0' },
         instructions: 'Read-only access to Dock public files. Protected folders are hidden by Dock. No upload or write operations are available.',
       },
     }, 200, responseHeaders)
