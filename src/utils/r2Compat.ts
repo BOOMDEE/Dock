@@ -117,8 +117,7 @@ export function keyForResolvedPath(requestPath: string, storagePath: string, man
     : keyForObjectPath(storagePath, config.rootPrefix)
 }
 
-export async function listAllObjects(path: string, continuationToken?: string) {
-  const config = getR2ServerConfig()
+export async function listAllObjects(path: string, continuationToken?: string, config: R2ServerConfig = getR2ServerConfig()) {
   const prefix = keyForPath(path, config.rootPrefix)
   const page = await config.client.send(
     new ListObjectsV2Command({
@@ -135,16 +134,80 @@ export async function listAllObjects(path: string, continuationToken?: string) {
   }
 }
 
-export async function listAllObjectsFully(path: string) {
-  const first = await listAllObjects(path)
+export async function listAllObjectsFully(path: string, config: R2ServerConfig = getR2ServerConfig()) {
+  const first = await listAllObjects(path, undefined, config)
   const objects = [...first.objects]
   let next = first.next
   while (next) {
-    const page = await listAllObjects(path, next)
+    const page = await listAllObjects(path, next, config)
     objects.push(...page.objects)
     next = page.next
   }
   return { ...first, objects, next: undefined }
+}
+
+export async function folderMetadataForPath(folderPath: string, manifest: FolderManifest, config: R2ServerConfig) {
+  const path = cleanPath(folderPath)
+  const virtualPrefix = `${path}/`
+  const listing = await listAllObjectsFully(path, config)
+  const children = new Set<string>()
+  let size = 0
+  let latestFileModified: Date | undefined
+  let latestMarkerModified: Date | undefined
+
+  const addModified = (modified: Date | undefined, marker = false) => {
+    if (!modified || !Number.isFinite(modified.getTime())) return
+    const current = marker ? latestMarkerModified : latestFileModified
+    if (!current || modified > current) {
+      if (marker) latestMarkerModified = modified
+      else latestFileModified = modified
+    }
+  }
+
+  for (const object of listing.objects) {
+    if (!object.Key || !object.Key.startsWith(listing.prefix)) continue
+    const relativePath = object.Key.slice(listing.prefix.length).replace(/\/+$/, '')
+    if (!relativePath) {
+      addModified(object.LastModified, true)
+      continue
+    }
+    const sourcePath = object.Key.slice(config.rootPrefix.length)
+    if (sourcePath === 'folder.yaml' || manifest.sourceToVirtual.has(sourcePath)) continue
+    children.add(relativePath.split('/')[0])
+    if (object.Key.endsWith('/')) addModified(object.LastModified, true)
+    else {
+      size += object.Size ?? 0
+      addModified(object.LastModified)
+    }
+  }
+
+  const mappedEntries = manifest.entries.filter(entry => entry.virtualPath.startsWith(virtualPrefix))
+  for (let index = 0; index < mappedEntries.length; index += 8) {
+    const batch = await Promise.all(
+      mappedEntries.slice(index, index + 8).map(async entry => {
+        try {
+          const { object } = await headManifestSource(entry.fileName, manifest, config)
+          return { entry, size: object.ContentLength ?? 0, modified: object.LastModified }
+        } catch (error) {
+          if (isNotFoundError(error)) return null
+          throw error
+        }
+      })
+    )
+    for (const item of batch) {
+      if (!item) continue
+      const relativePath = item.entry.virtualPath.slice(virtualPrefix.length)
+      children.add(relativePath.split('/')[0])
+      size += item.size
+      addModified(item.modified)
+    }
+  }
+
+  return {
+    size,
+    childCount: children.size,
+    lastModifiedDateTime: (latestFileModified ?? latestMarkerModified)?.toISOString() ?? '',
+  }
 }
 
 export async function getObjectForPath(path: string, range?: string) {

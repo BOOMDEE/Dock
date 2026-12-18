@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import {
   cleanPath,
+  folderMetadataForPath,
   headManifestSource,
   headObjectForPath,
   headPhysicalObjectForPath,
@@ -104,14 +105,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(404).json({ error: 'Object not found.' })
     }
 
-    const folderItems = Array.from(folders)
-      .sort((a, b) => a.localeCompare(b))
-      .map(name => ({
-        id: path ? `${path}/${name}` : name,
-        name,
-        folder: { childCount: 0 },
-        lastModifiedDateTime: new Date(0).toISOString(),
+    const folderNames = Array.from(folders).sort((a, b) => a.localeCompare(b))
+    const folderItems: Array<{ id: string; name: string; size: number; folder: { childCount: number }; lastModifiedDateTime: string }> = []
+    for (let index = 0; index < folderNames.length; index += 8) {
+      const batch = await Promise.all(folderNames.slice(index, index + 8).map(async name => {
+        const folderPath = path ? `${path}/${name}` : name
+        const metadata = await folderMetadataForPath(folderPath, manifest, config)
+        return {
+          id: folderPath,
+          name,
+          size: metadata.size,
+          folder: { childCount: metadata.childCount },
+          lastModifiedDateTime: metadata.lastModifiedDateTime,
+        }
       }))
+      folderItems.push(...batch)
+    }
 
     return res.status(200).json({
       folder: { value: [...folderItems, ...Array.from(files.values()).sort((a, b) => a.name.localeCompare(b.name))] },

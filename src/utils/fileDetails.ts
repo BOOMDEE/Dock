@@ -9,6 +9,7 @@ import siteConfig from '../../config/site.config'
  * @returns Human readable form of the file or folder size
  */
 export const humanFileSize = (size: number) => {
+  if (!Number.isFinite(size) || size < 0) return '—'
   if (size < 1024) return size + ' B'
   const i = Math.floor(Math.log(size) / Math.log(1024))
   const num = size / Math.pow(1024, i)
@@ -24,5 +25,6 @@ export const humanFileSize = (size: number) => {
  * @returns Human readable form of the file or folder last modified date
  */
 export const formatModifiedDateTime = (lastModifedDateTime: string) => {
-  return dayjs(lastModifedDateTime).format(siteConfig.datetimeFormat)
+  const modified = dayjs(lastModifedDateTime)
+  return modified.isValid() ? modified.format(siteConfig.datetimeFormat) : '—'
 }

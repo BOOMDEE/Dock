@@ -131,14 +131,36 @@ try {
   check(r.status === 200 && (await r.text()) === 'mapped PDF content', 'mapped file downloads from the original root object')
   r = await get('/api/r2/download?key=aaa%2Fxxx.pdf')
   check(r.status === 200 && (await r.text()) === 'mapped PDF content', 'MCP download accepts a virtual file path')
+  const homepage = await json('/api/')
+  const upperFolder = homepage.body.folder.value.find(item => item.id === '八上电子教材')
+  const lowerFolder = homepage.body.folder.value.find(item => item.id === '八下电子教材')
+  const upperListing = await json('/api/?path=%2F%E5%85%AB%E4%B8%8A%E7%94%B5%E5%AD%90%E6%95%99%E6%9D%90')
+  const lowerListing = await json('/api/?path=%2F%E5%85%AB%E4%B8%8B%E7%94%B5%E5%AD%90%E6%95%99%E6%9D%90')
+  const totalSize = listing => listing.body.folder.value.reduce((total, item) => total + (item.file ? item.size : 0), 0)
+  const latestModified = listing =>
+    listing.body.folder.value.filter(item => item.file).map(item => item.lastModifiedDateTime).sort().at(-1)
+  check(
+    upperFolder?.size === totalSize(upperListing) &&
+      upperFolder?.folder?.childCount === 1 &&
+      upperFolder?.lastModifiedDateTime === latestModified(upperListing) &&
+      upperFolder.lastModifiedDateTime === '2026-03-01T00:00:00.000Z',
+    'homepage upper textbook folder reports the mapped music file size, latest time, and child count'
+  )
+  check(
+    lowerFolder?.size === totalSize(lowerListing) &&
+      lowerFolder?.folder?.childCount === 7 &&
+      lowerFolder?.lastModifiedDateTime === latestModified(lowerListing) &&
+      lowerFolder.lastModifiedDateTime === '2026-02-07T00:00:00.000Z',
+    'homepage lower textbook folder reports all seven mapped PDFs size, latest time, and child count'
+  )
   const textbooks = [
-    ['语文_统编版_八年级下册.pdf', '八下电子教材/语文_统编版_八年级下册.pdf'],
-    ['数学_人教版_八年级下册.pdf', '八下电子教材/数学_人教版_八年级下册.pdf'],
-    ['英语_人教版_八年级下册.pdf', '八下电子教材/英语_人教版_八年级下册.pdf'],
-    ['物理_人教版_八年级下册.pdf', '八下电子教材/物理_人教版_八年级下册.pdf'],
-    ['生物_人教版_八年级下册.pdf', '八下电子教材/生物_人教版_八年级下册.pdf'],
     ['地理_人教版_八年级下册.pdf', '八下电子教材/地理_人教版_八年级下册.pdf'],
     ['历史_统编版_八年级下册.pdf', '八下电子教材/历史_统编版_八年级下册.pdf'],
+    ['数学_浙教版_八年级下册.pdf', '八下电子教材/数学_浙教版_八年级下册.pdf'],
+    ['科学_浙教版_八年级下册.pdf', '八下电子教材/科学_浙教版_八年级下册.pdf'],
+    ['英语_人教版PEP_八年级下册.pdf', '八下电子教材/英语_人教版PEP_八年级下册.pdf'],
+    ['语文_统编版_八年级下册.pdf', '八下电子教材/语文_统编版_八年级下册.pdf'],
+    ['道德与法治_统编版_八年级下册.pdf', '八下电子教材/道德与法治_统编版_八年级下册.pdf'],
   ]
   x = await json('/api/?path=%2F%E5%85%AB%E4%B8%8B%E7%94%B5%E5%AD%90%E6%95%99%E6%9D%90')
   check(
@@ -173,7 +195,7 @@ try {
   check(r.status === 206 && r.headers.get('content-range')?.startsWith('bytes 0-5/'), 'raw serves a mapped external-prefix PDF range')
   r = await get(`/api/raw?path=${chineseTextbook}`, { method: 'HEAD' })
   check(r.status === 200 && r.headers.get('content-length') === String(Buffer.byteLength('语文教材 PDF 内容')), 'HEAD resolves the mapped external-prefix PDF without a body')
-  x = await json('/api/search/?q=%E4%BA%BA%E6%95%99%E7%89%88')
+  x = await json('/api/search/?q=%E5%85%AB%E5%B9%B4%E7%BA%A7%E4%B8%8B%E5%86%8C')
   check(x.r.status === 200 && x.body.filter(item => item.id.includes('八下电子教材/')).length >= 5, 'search returns mapped external-prefix textbooks')
   x = await json('/api/search/?q=%E6%97%A7%E9%9F%B3%E4%B9%90')
   check(x.r.status === 200 && x.body.some(item => item.id === '八下/音乐/旧版/旧音乐.pdf'), 'search retains the legacy music mapping')

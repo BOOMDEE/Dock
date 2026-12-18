@@ -5,13 +5,13 @@ import { URL } from 'node:url'
 const [certFile, keyFile, portArg = '9443'] = process.argv.slice(2)
 const port = Number(portArg)
 const textbookObjects = [
-  ['语文_统编版_八年级下册.pdf', '语文教材 PDF 内容'],
-  ['数学_人教版_八年级下册.pdf', '数学教材 PDF 内容'],
-  ['英语_人教版_八年级下册.pdf', '英语教材 PDF 内容'],
-  ['物理_人教版_八年级下册.pdf', '物理教材 PDF 内容'],
-  ['生物_人教版_八年级下册.pdf', '生物教材 PDF 内容'],
-  ['地理_人教版_八年级下册.pdf', '地理教材 PDF 内容'],
   ['历史_统编版_八年级下册.pdf', '历史教材 PDF 内容'],
+  ['地理_人教版_八年级下册.pdf', '地理教材 PDF 内容'],
+  ['数学_浙教版_八年级下册.pdf', '数学教材 PDF 内容'],
+  ['科学_浙教版_八年级下册.pdf', '科学教材 PDF 内容'],
+  ['英语_人教版PEP_八年级下册.pdf', '英语教材 PDF 内容'],
+  ['语文_统编版_八年级下册.pdf', '语文教材 PDF 内容'],
+  ['道德与法治_统编版_八年级下册.pdf', '道德与法治教材 PDF 内容'],
   ['音乐_人教版_八年级下册.pdf', '音乐教材 PDF 内容'],
   ['未映射.pdf', 'must not be readable'],
 ].map(([name, content]) => [`八下电子教材/${name}`, Buffer.from(content, 'utf8')])
@@ -20,6 +20,7 @@ const objects = new Map([
   ['shared/根目录/子目录/资料.md', Buffer.from('# 资料\n内容', 'utf8')],
   ['shared/百分%报告.txt', Buffer.from('literal percent filename', 'utf8')],
   ['shared/readme.txt', Buffer.from('readme from local mock', 'utf8')],
+  ['shared/八上音乐.pdf', Buffer.from('八上音乐教材 PDF 内容', 'utf8')],
   [
     'shared/folder.yaml',
     Buffer.from(
@@ -28,13 +29,14 @@ const objects = new Map([
         '  - 八下电子教材',
         'files:',
         '  "xxx.pdf": aaa',
-        '  "八下电子教材/语文_统编版_八年级下册.pdf": 八下电子教材',
-        '  "八下电子教材/数学_人教版_八年级下册.pdf": 八下电子教材',
-        '  "八下电子教材/英语_人教版_八年级下册.pdf": 八下电子教材',
-        '  "八下电子教材/物理_人教版_八年级下册.pdf": 八下电子教材',
-        '  "八下电子教材/生物_人教版_八年级下册.pdf": 八下电子教材',
-        '  "八下电子教材/地理_人教版_八年级下册.pdf": 八下电子教材',
         '  "八下电子教材/历史_统编版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/地理_人教版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/数学_浙教版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/科学_浙教版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/英语_人教版PEP_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/语文_统编版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/道德与法治_统编版_八年级下册.pdf": 八下电子教材',
+        '  "八上音乐.pdf": 八上电子教材',
         '  "八下电子教材/音乐_人教版_八年级下册.pdf": 八下/音乐',
         '  "旧音乐.pdf": 八下/音乐/旧版',
         '',
@@ -54,6 +56,12 @@ const xml = value =>
   `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>dock-test</Name>${value}</ListBucketResult>`
 const esc = value =>
   String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]))
+const lastModified = key =>
+  key.includes('八上音乐')
+    ? '2026-03-01T00:00:00.000Z'
+    : key.includes('道德与法治_统编版_八年级下册')
+      ? '2026-02-07T00:00:00.000Z'
+      : '2026-02-01T00:00:00.000Z'
 const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.readFileSync(keyFile) }, (req, res) => {
   const u = new URL(req.url, `https://${req.headers.host}`)
   const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent)
@@ -78,7 +86,7 @@ const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.rea
         contents.push(
           `<Contents><Key>${esc(key)}</Key><Size>${
             objects.get(key).length
-          }</Size><LastModified>2026-01-01T00:00:00.000Z</LastModified></Contents>`
+            }</Size><LastModified>${lastModified(key)}</LastModified></Contents>`
         )
     }
     const truncated = start + pageSize < all.length
@@ -105,6 +113,7 @@ const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.rea
     const headers = {
       'content-type': contentType,
       'content-length': full.length,
+      'last-modified': new Date(lastModified(key)).toUTCString(),
     }
     return res.writeHead(200, headers).end()
   }
