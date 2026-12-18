@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { listAllObjectsFully, itemForFile, getVirtualPathForSource, loadFolderManifest } from '../../utils/r2Compat'
+import { listAllObjectsFully, itemForFile, getVirtualPathForSource, loadFolderManifest, headManifestSource } from '../../utils/r2Compat'
 import { authorizeR2Path, isVisibleToSearch, setR2AuthCacheHeaders } from '../../utils/r2Auth'
 import { getConfiguredProtectedRoutes } from '../../utils/protectedRouteHandler'
 
@@ -58,6 +58,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         path: `/${relative.split('/').map(encodeURIComponent).join('/')}`,
         parentReference: { id: parent, name: parent.split('/').pop() || '', path: `drive/root:/${parent}` },
       })
+    }
+
+    for (const entry of manifest.entries) {
+      const relative = entry.virtualPath
+      if (results.has(relative) || !isVisibleToSearch(relative, authorizedRoutes) || !relative.toLowerCase().includes(q)) continue
+      try {
+        const { key, object } = await headManifestSource(entry.fileName, manifest, config)
+        const parent = relative.includes('/') ? relative.slice(0, relative.lastIndexOf('/')) : ''
+        results.set(relative, {
+          ...itemForFile(key, config.rootPrefix, object.ContentLength ?? 0, object.LastModified, relative),
+          path: `/${relative.split('/').map(encodeURIComponent).join('/')}`,
+          parentReference: { id: parent, name: parent.split('/').pop() || '', path: `drive/root:/${parent}` },
+        })
+      } catch {
+        // Stale mappings are hidden, matching directory listing behavior.
+      }
     }
 
     return res.status(200).json(Array.from(results.values()))

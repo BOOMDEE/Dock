@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import {
   cleanPath,
+  headManifestSource,
   headObjectForPath,
   headPhysicalObjectForPath,
   isNotFoundError,
@@ -81,7 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         virtualChildren.files.map(async entry => {
           if (!isVisibleWithinAuthorizedRoute(entry.virtualPath, path)) return null
           try {
-            const { key, config: mappedConfig, object } = await headPhysicalObjectForPath(entry.fileName, config)
+            const { key, config: mappedConfig, object } = await headManifestSource(entry.fileName, manifest, config)
             return itemForFile(
               key,
               mappedConfig.rootPrefix,

@@ -14,6 +14,7 @@ export type FolderManifestEntry = {
 
 export type FolderManifest = {
   entries: FolderManifestEntry[]
+  physicalPrefixes: string[]
   sourceToVirtual: Map<string, string>
   virtualToSource: Map<string, string>
 }
@@ -34,7 +35,8 @@ function hasUnsafeSegment(value: string) {
 }
 
 function validateFileName(value: string) {
-  return value !== FOLDER_MANIFEST_NAME && !value.includes('/') && !value.includes('\\') && !hasUnsafeSegment(value)
+  if (value === FOLDER_MANIFEST_NAME || value.includes('\\') || value.startsWith('/')) return false
+  return value.split('/').every(segment => !hasUnsafeSegment(segment))
 }
 
 function validateFolderPath(value: string) {
@@ -43,7 +45,7 @@ function validateFolderPath(value: string) {
 }
 
 export function emptyFolderManifest(): FolderManifest {
-  return { entries: [], sourceToVirtual: new Map(), virtualToSource: new Map() }
+  return { entries: [], physicalPrefixes: [], sourceToVirtual: new Map(), virtualToSource: new Map() }
 }
 
 export function parseFolderManifest(text: string): FolderManifest {
@@ -56,17 +58,32 @@ export function parseFolderManifest(text: string): FolderManifest {
     throw new FolderManifestError()
   }
 
-  if (!isRecord(document) || Object.keys(document).some(key => key !== 'files')) throw new FolderManifestError()
+  if (!isRecord(document) || Object.keys(document).some(key => key !== 'files' && key !== 'physicalPrefixes')) {
+    throw new FolderManifestError()
+  }
+  const physicalPrefixesValue = document.physicalPrefixes
+  if (physicalPrefixesValue !== undefined && (!Array.isArray(physicalPrefixesValue) || physicalPrefixesValue.length > 32)) {
+    throw new FolderManifestError()
+  }
   const files = document.files
-  if (files === undefined) return emptyFolderManifest()
+  const manifest = emptyFolderManifest()
+  for (const prefix of (physicalPrefixesValue ?? []) as unknown[]) {
+    if (typeof prefix !== 'string' || !validateFolderPath(prefix)) throw new FolderManifestError()
+    if (manifest.physicalPrefixes.includes(prefix)) throw new FolderManifestError()
+    manifest.physicalPrefixes.push(prefix)
+  }
+  if (files === undefined) return manifest
   if (!isRecord(files)) throw new FolderManifestError()
 
-  const manifest = emptyFolderManifest()
   for (const [fileName, folderValue] of Object.entries(files)) {
     if (!validateFileName(fileName) || typeof folderValue !== 'string' || !validateFolderPath(folderValue)) {
       throw new FolderManifestError()
     }
-    const virtualPath = `${folderValue}/${fileName}`
+    if (fileName.includes('/') && !manifest.physicalPrefixes.some(prefix => fileName.startsWith(`${prefix}/`))) {
+      throw new FolderManifestError()
+    }
+    const displayName = fileName.split('/').pop() as string
+    const virtualPath = `${folderValue}/${displayName}`
     if (manifest.virtualToSource.has(virtualPath)) throw new FolderManifestError()
     manifest.entries.push({ fileName, folderPath: folderValue, virtualPath })
     manifest.sourceToVirtual.set(fileName, virtualPath)

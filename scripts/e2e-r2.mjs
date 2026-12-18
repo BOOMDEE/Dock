@@ -90,6 +90,8 @@ try {
   x = await json('/api/r2?prefix=&cursor=page-4')
   check(x.r.status === 200 && x.body.nextCursor === 'page-5', 'R2 listing follows the fourth-page cursor')
   x = await json('/api/r2?prefix=&cursor=page-5')
+  check(x.r.status === 200, 'R2 listing continues through the expanded fixture')
+  while (x.body.nextCursor) x = await json(`/api/r2?prefix=&cursor=${encodeURIComponent(x.body.nextCursor)}`)
   check(x.r.status === 200 && x.body.nextCursor === null, 'R2 listing terminates after the final page')
   x = await json('/api/?path=%2F%E6%A0%B9%E7%9B%AE%E5%BD%95')
   check(
@@ -129,6 +131,61 @@ try {
   check(r.status === 200 && (await r.text()) === 'mapped PDF content', 'mapped file downloads from the original root object')
   r = await get('/api/r2/download?key=aaa%2Fxxx.pdf')
   check(r.status === 200 && (await r.text()) === 'mapped PDF content', 'MCP download accepts a virtual file path')
+  const textbooks = [
+    ['语文_统编版_八年级下册.pdf', '八下电子教材/语文_统编版_八年级下册.pdf'],
+    ['数学_人教版_八年级下册.pdf', '八下电子教材/数学_人教版_八年级下册.pdf'],
+    ['英语_人教版_八年级下册.pdf', '八下电子教材/英语_人教版_八年级下册.pdf'],
+    ['物理_人教版_八年级下册.pdf', '八下电子教材/物理_人教版_八年级下册.pdf'],
+    ['生物_人教版_八年级下册.pdf', '八下电子教材/生物_人教版_八年级下册.pdf'],
+    ['地理_人教版_八年级下册.pdf', '八下电子教材/地理_人教版_八年级下册.pdf'],
+    ['历史_统编版_八年级下册.pdf', '八下电子教材/历史_统编版_八年级下册.pdf'],
+  ]
+  x = await json('/api/?path=%2F%E5%85%AB%E4%B8%8B%E7%94%B5%E5%AD%90%E6%95%99%E6%9D%90')
+  check(
+    x.r.status === 200 &&
+      x.body.folder.value.filter(item => item.file).length === 7 &&
+      !x.body.folder.value.some(item => item.id === '八下电子教材/音乐_人教版_八年级下册.pdf'),
+    'home textbook folder lists the seven root-prefix PDFs while the legacy music mapping stays virtualized'
+  )
+  x = await json('/api/?path=%2F%E5%85%AB%E4%B8%8B%2F%E9%9F%B3%E4%B9%90')
+  check(
+    x.r.status === 200 &&
+      x.body.folder.value.some(item => item.id === '八下/音乐/音乐_人教版_八年级下册.pdf') &&
+      x.body.folder.value.some(item => item.id === '八下/音乐/旧版' && item.folder),
+    'legacy music mappings remain visible in their virtual folder'
+  )
+  x = await json('/api/?path=%2F%E5%85%AB%E4%B8%8B%2F%E9%9F%B3%E4%B9%90%2F%E6%97%A7%E7%89%88')
+  check(x.r.status === 200 && x.body.folder.value.some(item => item.id === '八下/音乐/旧版/旧音乐.pdf'), 'legacy music file detail remains addressable')
+  x = await json('/api/?path=%2F%E5%85%AB%E4%B8%8B%2F%E9%9F%B3%E4%B9%90%2F%E9%9F%B3%E4%B9%90_%E4%BA%BA%E6%95%99%E7%89%88_%E5%85%AB%E5%B9%B4%E7%BA%A7%E4%B8%8B%E5%86%8C.pdf')
+  check(x.r.status === 200 && x.body.file?.id === '八下/音乐/音乐_人教版_八年级下册.pdf', 'legacy music textbook detail resolves through its virtual path')
+  for (const [name, virtualPath] of textbooks) {
+    const encoded = encodeURIComponent('/' + virtualPath)
+    x = await json(`/api/?path=${encoded}`)
+    check(x.r.status === 200 && x.body.file?.id === virtualPath, `API resolves mapped textbook ${name}`)
+    r = await get(`/api/raw?path=${encoded}`)
+    check(
+      r.status === 200 && r.headers.get('content-type')?.startsWith('application/pdf') && (await r.text()).includes('教材 PDF 内容'),
+      `raw GET serves mapped textbook ${name}`
+    )
+  }
+  const chineseTextbook = encodeURIComponent('/八下电子教材/语文_统编版_八年级下册.pdf')
+  r = await get(`/api/raw?path=${chineseTextbook}`, { headers: { Range: 'bytes=0-5' } })
+  check(r.status === 206 && r.headers.get('content-range')?.startsWith('bytes 0-5/'), 'raw serves a mapped external-prefix PDF range')
+  r = await get(`/api/raw?path=${chineseTextbook}`, { method: 'HEAD' })
+  check(r.status === 200 && r.headers.get('content-length') === String(Buffer.byteLength('语文教材 PDF 内容')), 'HEAD resolves the mapped external-prefix PDF without a body')
+  x = await json('/api/search/?q=%E4%BA%BA%E6%95%99%E7%89%88')
+  check(x.r.status === 200 && x.body.filter(item => item.id.includes('八下电子教材/')).length >= 5, 'search returns mapped external-prefix textbooks')
+  x = await json('/api/search/?q=%E6%97%A7%E9%9F%B3%E4%B9%90')
+  check(x.r.status === 200 && x.body.some(item => item.id === '八下/音乐/旧版/旧音乐.pdf'), 'search retains the legacy music mapping')
+  const unmapped = encodeURIComponent('/八下电子教材/未映射.pdf')
+  for (const path of [`/api/?path=${unmapped}`, `/api/raw?path=${unmapped}`]) {
+    x = await json(path)
+    check(x.r.status === 404, `unmapped whitelisted-prefix object is hidden through ${path.split('?')[0]}`)
+  }
+  for (const key of ['八下电子教材/未映射.pdf', 'shared/八下电子教材/未映射.pdf']) {
+    x = await json(`/api/r2/download?key=${encodeURIComponent(key)}`)
+    check(x.r.status === 404, `unmapped object cannot be downloaded with key ${key}`)
+  }
   x = await json('/api/?path=%2F%E4%B8%8D%E5%AD%98%E5%9C%A8')
   check(x.r.status === 404, 'missing API path returns 404')
   x = await json('/api/search/?q=%E6%8A%A5%E5%91%8A')

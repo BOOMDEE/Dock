@@ -30,6 +30,13 @@ export function keyForObjectPath(path: string, rootPrefix: string): string {
   return `${rootPrefix}${relative}`
 }
 
+// Cross-prefix sources are opt-in in folder.yaml; legacy sources remain under R2_ROOT_PREFIX.
+export function keyForManifestSource(sourcePath: string, manifest: FolderManifest, config: R2ServerConfig): string {
+  const relative = cleanPath(sourcePath)
+  const isExternal = manifest.physicalPrefixes.some(prefix => relative === prefix || relative.startsWith(`${prefix}/`))
+  return isExternal ? relative : keyForObjectPath(relative, config.rootPrefix)
+}
+
 export function publicUrlForPath(path: string): string {
   return `/api/raw?path=${encodeURIComponent('/' + cleanPath(path))}`
 }
@@ -92,10 +99,22 @@ export async function headPhysicalObjectForPath(path: string, config: R2ServerCo
   }
 }
 
+export async function headManifestSource(sourcePath: string, manifest: FolderManifest, config: R2ServerConfig) {
+  const key = keyForManifestSource(sourcePath, manifest, config)
+  return { config, key, object: await config.client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key })) }
+}
+
 async function resolveStoragePath(path: string, config: R2ServerConfig) {
   const relativePath = cleanPath(path)
   const manifest = await loadFolderManifest(config)
   return { manifest, storagePath: sourceForVirtualPath(manifest, relativePath) }
+}
+
+export function keyForResolvedPath(requestPath: string, storagePath: string, manifest: FolderManifest, config: R2ServerConfig) {
+  const relativePath = cleanPath(requestPath)
+  return manifest.virtualToSource.has(relativePath)
+    ? keyForManifestSource(storagePath, manifest, config)
+    : keyForObjectPath(storagePath, config.rootPrefix)
 }
 
 export async function listAllObjects(path: string, continuationToken?: string) {
@@ -132,7 +151,7 @@ export async function getObjectForPath(path: string, range?: string) {
   const config = getR2ServerConfig()
   const { manifest, storagePath } = await resolveStoragePath(path, config)
   if (!storagePath) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })
-  const key = keyForObjectPath(storagePath, config.rootPrefix)
+  const key = keyForResolvedPath(path, storagePath, manifest, config)
   return {
     config,
     key,
@@ -148,7 +167,7 @@ export async function headObjectForPath(path: string) {
   const config = getR2ServerConfig()
   const { manifest, storagePath } = await resolveStoragePath(path, config)
   if (!storagePath) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })
-  const key = keyForObjectPath(storagePath, config.rootPrefix)
+  const key = keyForResolvedPath(path, storagePath, manifest, config)
   return {
     config,
     key,

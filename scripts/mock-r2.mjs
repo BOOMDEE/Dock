@@ -4,18 +4,52 @@ import { URL } from 'node:url'
 
 const [certFile, keyFile, portArg = '9443'] = process.argv.slice(2)
 const port = Number(portArg)
+const textbookObjects = [
+  ['语文_统编版_八年级下册.pdf', '语文教材 PDF 内容'],
+  ['数学_人教版_八年级下册.pdf', '数学教材 PDF 内容'],
+  ['英语_人教版_八年级下册.pdf', '英语教材 PDF 内容'],
+  ['物理_人教版_八年级下册.pdf', '物理教材 PDF 内容'],
+  ['生物_人教版_八年级下册.pdf', '生物教材 PDF 内容'],
+  ['地理_人教版_八年级下册.pdf', '地理教材 PDF 内容'],
+  ['历史_统编版_八年级下册.pdf', '历史教材 PDF 内容'],
+  ['音乐_人教版_八年级下册.pdf', '音乐教材 PDF 内容'],
+  ['未映射.pdf', 'must not be readable'],
+].map(([name, content]) => [`八下电子教材/${name}`, Buffer.from(content, 'utf8')])
 const objects = new Map([
   ['shared/根目录/报告.txt', Buffer.from('中文报告内容\n第二行', 'utf8')],
   ['shared/根目录/子目录/资料.md', Buffer.from('# 资料\n内容', 'utf8')],
   ['shared/百分%报告.txt', Buffer.from('literal percent filename', 'utf8')],
   ['shared/readme.txt', Buffer.from('readme from local mock', 'utf8')],
-  ['shared/folder.yaml', Buffer.from('files:\n  "xxx.pdf": aaa\n', 'utf8')],
+  [
+    'shared/folder.yaml',
+    Buffer.from(
+      [
+        'physicalPrefixes:',
+        '  - 八下电子教材',
+        'files:',
+        '  "xxx.pdf": aaa',
+        '  "八下电子教材/语文_统编版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/数学_人教版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/英语_人教版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/物理_人教版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/生物_人教版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/地理_人教版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/历史_统编版_八年级下册.pdf": 八下电子教材',
+        '  "八下电子教材/音乐_人教版_八年级下册.pdf": 八下/音乐',
+        '  "旧音乐.pdf": 八下/音乐/旧版',
+        '',
+      ].join('\n'),
+      'utf8'
+    ),
+  ],
   ['shared/xxx.pdf', Buffer.from('mapped PDF content', 'utf8')],
+  ['shared/旧音乐.pdf', Buffer.from('旧音乐教材 PDF 内容', 'utf8')],
   ['shared/extra.json', Buffer.from('{"ok":true}', 'utf8')],
   ['shared/zz冲突', Buffer.from('file wins over same-name directory', 'utf8')],
   ['shared/zz冲突/子项.txt', Buffer.from('directory child', 'utf8')],
   ['shared/zz空目录/', Buffer.alloc(0)],
 ])
+for (const [key, value] of textbookObjects) objects.set(key, value)
 const xml = value =>
   `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>dock-test</Name>${value}</ListBucketResult>`
 const esc = value =>
@@ -62,9 +96,14 @@ const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.rea
   const key = [bucket, ...parts].slice(1).join('/')
   const full = objects.get(key)
   if (!full) return res.writeHead(404).end()
+  const contentType = key.endsWith('.txt')
+    ? 'text/plain; charset=utf-8'
+    : key.endsWith('.pdf')
+      ? 'application/pdf'
+      : 'application/octet-stream'
   if (req.method === 'HEAD') {
     const headers = {
-      'content-type': key.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/octet-stream',
+      'content-type': contentType,
       'content-length': full.length,
     }
     return res.writeHead(200, headers).end()
@@ -72,7 +111,7 @@ const server = https.createServer({ cert: fs.readFileSync(certFile), key: fs.rea
   const range = req.headers.range
   let body = full
   const headers = {
-    'content-type': key.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/octet-stream',
+    'content-type': contentType,
     'accept-ranges': 'bytes',
   }
   if (range) {
