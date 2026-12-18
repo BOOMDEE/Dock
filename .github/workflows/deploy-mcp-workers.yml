@@ -65,8 +65,8 @@ jobs:
             echo "::error::Configure CLOUDFLARE_WORKERS_API_TOKEN and CLOUDFLARE_WORKERS_ACCOUNT_ID repository secrets (the existing CLOUDFLARE_DOCS_* names are accepted as fallbacks)."
             exit 1
           fi
-      - name: Test main Worker and 500 MiB parser boundaries
-        run: node --check mcp/docs-worker.mjs && npm run test:mcp && npm run test:mcp:stress
+      - name: Test main Worker, deployment detection, and 500 MiB parser boundaries
+        run: node --check mcp/docs-worker.mjs && npm run test:mcp && node --test mcp/tests/deployed-parsers.test.mjs && npm run test:mcp:stress
 
   validate_parsers:
     needs: prepare
@@ -131,9 +131,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Generate bindings for selected parser Workers
+      - name: Detect deployed parser Workers and generate bindings
         env:
           WORKER_IDS: ${{ needs.prepare.outputs.selected }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN || secrets.CLOUDFLARE_DOCS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_WORKERS_ACCOUNT_ID || secrets.CLOUDFLARE_DOCS_ACCOUNT_ID }}
         run: node scripts/prepare-mcp-deploy.mjs
       - name: Deploy main Dock MCP Worker
         working-directory: mcp

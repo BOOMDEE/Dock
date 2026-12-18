@@ -12,7 +12,7 @@ Five public repositories, five Cloudflare Workers: one client-facing MCP Worker 
 | PowerPoint parser | [dock-mcp-slides-worker](https://github.com/BOOMDEE/dock-mcp-slides-worker) | `dock-mcp-slides-worker` | PPTX, PPTM |
 | Excel parser | [dock-mcp-sheets-worker](https://github.com/BOOMDEE/dock-mcp-sheets-worker) | `dock-mcp-sheets-worker` | XLSX, XLSM |
 
-The four parser Workers have no public route (`workers_dev: false`); the main Worker invokes them only through Service Bindings. A parser-only rollout stages a parser script but does not expose the MCP endpoint. Select `main` together with any parser Workers whose formats should be available; selecting only `main` removes parser bindings from that deployment.
+The four parser Workers have no public route (`workers_dev: false`); the main Worker invokes them only through Service Bindings. A parser-only rollout stages a parser script but does not update the main Worker. When deploying `main`, the workflow detects all existing format parsers in the account and binds them, including previously deployed parsers not selected in the current run. If detection fails, deployment stops instead of removing bindings.
 
 ## Fixed limits
 
@@ -30,6 +30,6 @@ A file is sent to one format-specific parser Worker; the four parser Workers do 
 
 ## One-click deployment
 
-Use **Actions → Deploy selected Dock MCP Workers → Run workflow** in the main repository. The workflow validates the chosen targets, runs the main unit and 500 MiB boundary tests, tests each selected public parser repository, deploys selected parser Workers first, and deploys the main Worker last with Service Bindings for the selected parsers. When `main` is selected, the workflow also updates the existing documentation Worker. The five checkboxes cover only the main and parser Workers, and the workflow fails if all five are off.
+Use **Actions → Deploy selected Dock MCP Workers → Run workflow** in the main repository. The workflow validates the chosen targets, runs the main unit and 500 MiB boundary tests, tests each selected public parser repository, deploys selected parser Workers first, and deploys the main Worker last with Service Bindings for all detected, already-deployed parsers. When `main` is selected, the workflow also updates the existing documentation Worker. The five checkboxes cover only the main and parser Workers, and the workflow fails if all five are off.
 
 Configure repository secrets `CLOUDFLARE_WORKERS_API_TOKEN` and `CLOUDFLARE_WORKERS_ACCOUNT_ID`. The token needs permission to deploy Workers in the Dock Cloudflare account. Existing `CLOUDFLARE_DOCS_API_TOKEN` and `CLOUDFLARE_DOCS_ACCOUNT_ID` secrets are accepted as fallbacks.
