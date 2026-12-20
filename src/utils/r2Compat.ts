@@ -207,6 +207,8 @@ export async function folderMetadataForPath(folderPath: string, manifest: Folder
     size,
     childCount: children.size,
     lastModifiedDateTime: (latestFileModified ?? latestMarkerModified)?.toISOString() ?? '',
+    // R2 exposes last-modified time, not an immutable creation time. Only explicit manifest records are authoritative.
+    createdAt: manifest.folderCreatedAt.get(path) ?? null,
   }
 }
 

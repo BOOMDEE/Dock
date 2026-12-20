@@ -132,8 +132,13 @@ try {
   r = await get('/api/r2/download?key=aaa%2Fxxx.pdf')
   check(r.status === 200 && (await r.text()) === 'mapped PDF content', 'MCP download accepts a virtual file path')
   const homepage = await json('/api/')
+  const createdFolder = homepage.body.folder.value.find(item => item.id === 'aaa')
   const upperFolder = homepage.body.folder.value.find(item => item.id === '八上电子教材')
   const lowerFolder = homepage.body.folder.value.find(item => item.id === '八下电子教材')
+  check(
+    createdFolder?.createdAt === '2026-01-15T12:00:00.000Z',
+    'folder createdAt comes only from the explicit UTC manifest record'
+  )
   const upperListing = await json('/api/?path=%2F%E5%85%AB%E4%B8%8A%E7%94%B5%E5%AD%90%E6%95%99%E6%9D%90')
   const lowerListing = await json('/api/?path=%2F%E5%85%AB%E4%B8%8B%E7%94%B5%E5%AD%90%E6%95%99%E6%9D%90')
   const totalSize = listing => listing.body.folder.value.reduce((total, item) => total + (item.file ? item.size : 0), 0)
@@ -141,18 +146,39 @@ try {
     listing.body.folder.value.filter(item => item.file).map(item => item.lastModifiedDateTime).sort().at(-1)
   check(
     upperFolder?.size === totalSize(upperListing) &&
-      upperFolder?.folder?.childCount === 1 &&
+      upperFolder?.folder?.childCount === 9 &&
       upperFolder?.lastModifiedDateTime === latestModified(upperListing) &&
-      upperFolder.lastModifiedDateTime === '2026-03-01T00:00:00.000Z',
-    'homepage upper textbook folder reports the mapped music file size, latest time, and child count'
+      upperFolder.lastModifiedDateTime === '2026-03-01T00:00:00.000Z' &&
+      upperFolder.createdAt === null &&
+      upperListing.body.folder.value.filter(item => item.file).length === 9,
+    'homepage upper textbook folder reports its music and eight textbook files while unknown historical createdAt stays null'
   )
   check(
     lowerFolder?.size === totalSize(lowerListing) &&
       lowerFolder?.folder?.childCount === 7 &&
       lowerFolder?.lastModifiedDateTime === latestModified(lowerListing) &&
-      lowerFolder.lastModifiedDateTime === '2026-02-07T00:00:00.000Z',
+      lowerFolder.lastModifiedDateTime === '2026-02-07T00:00:00.000Z' &&
+      lowerFolder.createdAt === null,
     'homepage lower textbook folder reports all seven mapped PDFs size, latest time, and child count'
   )
+  const upperTextbooks = [
+    '信息科技（通用版）.pdf',
+    '历史.pdf',
+    '地理.pdf',
+    '数学.pdf',
+    '科学.pdf',
+    '英语（人教PEP）.pdf',
+    '语文.pdf',
+    '道德与法治.pdf',
+  ]
+  check(
+    upperTextbooks.every(name => upperListing.body.folder.value.some(item => item.name === name && item.file)),
+    'all eight root-level upper-grade textbook PDFs are virtualized into the upper folder'
+  )
+  for (const name of upperTextbooks) {
+    x = await json(`/api/?path=${encodeURIComponent('/' + name)}`)
+    check(x.r.status === 404, `mapped upper textbook ${name} is hidden from the root listing path`)
+  }
   const textbooks = [
     ['地理_人教版_八年级下册.pdf', '八下电子教材/地理_人教版_八年级下册.pdf'],
     ['历史_统编版_八年级下册.pdf', '八下电子教材/历史_统编版_八年级下册.pdf'],

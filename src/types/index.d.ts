@@ -12,6 +12,8 @@ export type OdFolderObject = {
     name: string
     size: number
     lastModifiedDateTime: string
+    /** Explicit UTC creation time for folders, or null when no authoritative record exists. */
+    createdAt?: string | null
     file?: { mimeType: string; hashes: { quickXorHash?: string; sha1Hash?: string; sha256Hash?: string } }
     folder?: { childCount: number; view: { sortBy: string; sortOrder: 'ascending'; viewType: 'thumbnails' } }
     image?: OdImageFile

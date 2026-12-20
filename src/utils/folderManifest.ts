@@ -15,6 +15,7 @@ export type FolderManifestEntry = {
 export type FolderManifest = {
   entries: FolderManifestEntry[]
   physicalPrefixes: string[]
+  folderCreatedAt: Map<string, string>
   sourceToVirtual: Map<string, string>
   virtualToSource: Map<string, string>
 }
@@ -44,8 +45,14 @@ function validateFolderPath(value: string) {
   return value.split('/').every(segment => !hasUnsafeSegment(segment))
 }
 
+function isCanonicalUtcTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value
+}
+
 export function emptyFolderManifest(): FolderManifest {
-  return { entries: [], physicalPrefixes: [], sourceToVirtual: new Map(), virtualToSource: new Map() }
+  return { entries: [], physicalPrefixes: [], folderCreatedAt: new Map(), sourceToVirtual: new Map(), virtualToSource: new Map() }
 }
 
 export function parseFolderManifest(text: string): FolderManifest {
@@ -58,7 +65,7 @@ export function parseFolderManifest(text: string): FolderManifest {
     throw new FolderManifestError()
   }
 
-  if (!isRecord(document) || Object.keys(document).some(key => key !== 'files' && key !== 'physicalPrefixes')) {
+  if (!isRecord(document) || Object.keys(document).some(key => !['files', 'physicalPrefixes', 'folderCreatedAt'].includes(key))) {
     throw new FolderManifestError()
   }
   const physicalPrefixesValue = document.physicalPrefixes
@@ -71,6 +78,12 @@ export function parseFolderManifest(text: string): FolderManifest {
     if (typeof prefix !== 'string' || !validateFolderPath(prefix)) throw new FolderManifestError()
     if (manifest.physicalPrefixes.includes(prefix)) throw new FolderManifestError()
     manifest.physicalPrefixes.push(prefix)
+  }
+  const folderCreatedAtValue = document.folderCreatedAt
+  if (folderCreatedAtValue !== undefined && !isRecord(folderCreatedAtValue)) throw new FolderManifestError()
+  for (const [folderPath, createdAt] of Object.entries(folderCreatedAtValue ?? {})) {
+    if (!validateFolderPath(folderPath) || !isCanonicalUtcTimestamp(createdAt)) throw new FolderManifestError()
+    manifest.folderCreatedAt.set(folderPath, createdAt)
   }
   if (files === undefined) return manifest
   if (!isRecord(files)) throw new FolderManifestError()
