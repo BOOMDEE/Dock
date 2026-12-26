@@ -116,3 +116,7 @@ pnpm build
 ## Dock MCP
 
 Dock 另提供公开只读 MCP 接口：`https://dock.boomdee.dpdns.org/mcp`，无需鉴权。按 IP 限流和每日配额见[使用文档](https://docs.mcp.dock.boomdee.dpdns.org/)；Worker 源码与部署说明见 [`mcp/`](mcp/README.md)。
+
+## Dock Remote Parser（远端节点设计中）
+
+现有 Worker 仍是默认解析路径；可选自托管节点的计划、威胁模型、本地安装骨架和实验边界见[文档站源码](docs/remote-parser/index.md)，服务器安装仓库为 [`BOOMDEE/dock-remote-parser`](https://github.com/BOOMDEE/dock-remote-parser)。当前分支尚未将节点配对或私有任务 API 接入 Dock，公开只读 MCP 保持不变。公开 MCP 文档标注的 500 MiB 输入上限不是对真实大文件完整提取的保证；本地实验结果与截断情况见[实验记录](docs/remote-parser/experiments.md)。

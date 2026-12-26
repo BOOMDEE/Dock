@@ -17,6 +17,7 @@ Dock 从一个 S3 兼容存储桶读取目录内容，同时使用独立的私�
 - [匿名上传后端](/guide/upload-backend)：查看 multipart 上传协议和分享链接行为。
 - [个人解析服务器（预览）](/guide/parser-server)：了解独立本地 MCP 端点、安装和当前限制。
 - [本地开发与检查](/guide/development)：启动项目并运行构建、Lint 和测试。
+- [Dock Remote Parser](/remote-parser/)：了解可选自托管解析节点的设计、安装骨架、安全边界与实验数据。
 
 ## 重要边界
 

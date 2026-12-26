@@ -10,6 +10,7 @@ export default defineConfig({
       { text: '首页', link: '/' },
       { text: '快速开始', link: '/guide/quickstart' },
       { text: '配置', link: '/guide/configuration' },
+      { text: '远端解析节点', link: '/remote-parser/' },
       { text: '本地解析服务器', link: '/guide/parser-server' },
       { text: 'GitHub', link: 'https://github.com/BOOMDEE/Dock' },
     ],
@@ -36,6 +37,18 @@ export default defineConfig({
         items: [
           { text: '本地开发与检查', link: '/guide/development' },
           { text: '项目结构', link: '/guide/project-structure' },
+        ],
+      },
+      {
+        text: '远端解析节点',
+        items: [
+          { text: '项目概览', link: '/remote-parser/' },
+          { text: '系统架构', link: '/remote-parser/architecture' },
+          { text: '实验记录与边界', link: '/remote-parser/experiments' },
+          { text: '安全模型', link: '/remote-parser/security' },
+          { text: '本地安装', link: '/remote-parser/installation' },
+          { text: '协议草案', link: '/remote-parser/protocol' },
+          { text: '路线图', link: '/remote-parser/roadmap' },
         ],
       },
     ],

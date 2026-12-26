@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="title desc">
+  <title id="title">Dock Remote Parser 任务流</title>
+  <desc id="desc">用户逐个任务授权后，Dock 控制面建立只含任务 ID 的队列；用户自管节点主动拉取任务，通过短时单对象凭证读取私有文件并上传结果；Dock 校验 ACL 后供授权账户读取。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5f7fb"/><stop offset="1" stop-color="#e8eef8"/></linearGradient>
+    <linearGradient id="dock" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#15243a"/><stop offset="1" stop-color="#263f5d"/></linearGradient>
+    <linearGradient id="node" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e4f7f2"/><stop offset="1" stop-color="#c9eee4"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="7" stdDeviation="9" flood-color="#18314d" flood-opacity=".12"/></filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#607a9b"/></marker>
+    <marker id="arrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#14836d"/></marker>
+    <style>
+      text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#17263b} .title{font-size:27px;font-weight:700}.label{font-size:19px;font-weight:700}.small{font-size:15px;fill:#52647a}.tiny{font-size:13px;fill:#52647a}.box{rx:18;filter:url(#shadow)}
+    </style>
+  </defs>
+  <rect width="1200" height="640" rx="28" fill="url(#bg)"/>
+  <text x="56" y="64" class="title">显式授权 · 节点拉取 · 单对象访问</text>
+  <text x="56" y="93" class="small">远端节点只处理用户本次选择的任务；默认 Worker 路径和公开只读 MCP 保持独立。</text>
+
+  <rect x="62" y="158" width="240" height="164" class="box" fill="#fff"/>
+  <text x="88" y="198" class="label">Dock Web</text>
+  <text x="88" y="230" class="small">选择文件与已配对节点</text>
+  <text x="88" y="257" class="small">逐任务确认数据发送位置</text>
+  <text x="88" y="286" class="tiny">取消 / 撤销始终可用</text>
+
+  <rect x="400" y="140" width="350" height="224" class="box" fill="url(#dock)"/>
+  <text x="430" y="181" class="label" fill="#fff">Dock 私有控制面</text>
+  <text x="430" y="214" class="small" fill="#d7e3f1">账户 ACL · 节点身份 · Job 状态</text>
+  <rect x="430" y="242" width="290" height="52" rx="12" fill="#ffffff" opacity=".12"/>
+  <text x="450" y="274" class="small" fill="#fff">队列消息：仅 Job ID</text>
+  <text x="430" y="332" class="tiny" fill="#d7e3f1">Web 与未来私有 MCP 共用同一授权规则</text>
+
+  <rect x="898" y="158" width="240" height="164" class="box" fill="url(#node)"/>
+  <text x="924" y="198" class="label">用户自管节点</text>
+  <text x="924" y="230" class="small">主动连接固定 Dock API</text>
+  <text x="924" y="257" class="small">隔离容器内解析</text>
+  <text x="924" y="286" class="tiny">非 root · 限 CPU / RAM / 磁盘</text>
+
+  <rect x="428" y="446" width="292" height="116" class="box" fill="#fff"/>
+  <text x="458" y="484" class="label">私有 R2 对象</text>
+  <text x="458" y="513" class="small">单 Job、短时 GET / PUT 权限</text>
+  <text x="458" y="539" class="tiny">输入哈希校验 · 输出自动过期</text>
+
+  <path d="M302 240 H388" stroke="#607a9b" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+  <text x="311" y="221" class="tiny">确认后建 Job</text>
+
+  <path d="M898 219 C846 170 800 170 756 215" stroke="#14836d" stroke-width="3" fill="none" marker-end="url(#arrowMint)"/>
+  <text x="791" y="160" class="tiny">节点出站轮询 / 领取</text>
+
+  <path d="M756 300 C808 338 852 338 898 285" stroke="#14836d" stroke-width="3" fill="none" marker-end="url(#arrowMint)"/>
+  <text x="783" y="353" class="tiny">签名状态回执</text>
+
+  <path d="M600 364 V434" stroke="#607a9b" stroke-width="3" fill="none" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="616" y="397" class="tiny">签发该 Job 专属对象凭证</text>
+
+  <path d="M898 297 C828 405 784 469 730 492" stroke="#14836d" stroke-width="3" fill="none" marker-end="url(#arrowMint)"/>
+  <text x="788" y="422" class="tiny">流式读取输入 / 写入结果</text>
+
+  <rect x="62" y="446" width="240" height="116" class="box" fill="#fff"/>
+  <text x="88" y="486" class="label">授权账户结果</text>
+  <text x="88" y="515" class="small">Web / 私有 MCP 复查 ACL</text>
+  <text x="88" y="541" class="tiny">匿名 MCP 不触发个人节点</text>
+  <path d="M428 504 C366 504 344 504 316 504" stroke="#607a9b" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+  <text x="328" y="484" class="tiny">校验所有权后返回</text>
+
+  <text x="898" y="492" class="tiny">不向 Dock 回连用户主机</text>
+  <text x="898" y="515" class="tiny">无任意任务 URL / callback</text>
+  <text x="898" y="538" class="tiny">每节点密钥可单独吊销</text>
+</svg>
