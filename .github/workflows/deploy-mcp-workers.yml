@@ -9,22 +9,22 @@ on:
         type: boolean
         default: true
       deploy_pdf:
-        description: Deploy the private PDF parser Worker
+        description: Deploy the PDF-capable member of the shared shard pool
         required: true
         type: boolean
         default: true
       deploy_word:
-        description: Deploy the private Word parser Worker
+        description: Deploy the Word-capable member of the shared shard pool
         required: true
         type: boolean
         default: true
       deploy_slides:
-        description: Deploy the private PowerPoint parser Worker
+        description: Deploy the PowerPoint-capable member of the shared shard pool
         required: true
         type: boolean
         default: true
       deploy_sheets:
-        description: Deploy the private Excel parser Worker
+        description: Deploy the Excel-capable member of the shared shard pool
         required: true
         type: boolean
         default: true
@@ -65,8 +65,10 @@ jobs:
             echo "::error::Configure CLOUDFLARE_WORKERS_API_TOKEN and CLOUDFLARE_WORKERS_ACCOUNT_ID repository secrets (the existing CLOUDFLARE_DOCS_* names are accepted as fallbacks)."
             exit 1
           fi
-      - name: Test main Worker, deployment detection, and 500 MiB parser boundaries
-        run: node --check mcp/docs-worker.mjs && npm run test:mcp && node --test mcp/tests/deployed-parsers.test.mjs && npm run test:mcp:stress
+      - name: Install parser dependency
+        run: npm ci --prefix mcp --ignore-scripts
+      - name: Test same-file shard pool and 500 MiB PDF Range boundary
+        run: node --check mcp/docs-worker.mjs && npm run test:mcp && npm run test:mcp:stress
 
   validate_parsers:
     needs: prepare
@@ -86,6 +88,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install parser dependency
+        working-directory: parser-worker
+        run: npm ci --ignore-scripts
       - name: Test parser Worker boundary
         working-directory: parser-worker
         run: npm test
@@ -108,12 +113,19 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Deploy parser Worker
+      - name: Install parser dependency
+        working-directory: parser-worker
+        run: npm ci --ignore-scripts
+      - name: Deploy parser Worker and set shared shard secret
         working-directory: parser-worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN || secrets.CLOUDFLARE_DOCS_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_WORKERS_ACCOUNT_ID || secrets.CLOUDFLARE_DOCS_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 deploy --config wrangler.jsonc
+        run: |
+          npx --yes wrangler@4 deploy --config wrangler.jsonc
+          SHARD_HMAC_SECRET="$(node -e "const crypto = require('node:crypto'); process.stdout.write(crypto.createHmac('sha256', process.env.CLOUDFLARE_API_TOKEN).update('Dock MCP shared shard key v1').digest('hex'))")"
+          echo "::add-mask::$SHARD_HMAC_SECRET"
+          printf '%s' "$SHARD_HMAC_SECRET" | npx --yes wrangler@4 secret put SHARD_HMAC_SECRET --config wrangler.jsonc
 
   deploy_main:
     needs: [prepare, validate_parsers, deploy_parsers]
@@ -131,18 +143,18 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Detect deployed parser Workers and generate bindings
-        env:
-          WORKER_IDS: ${{ needs.prepare.outputs.selected }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN || secrets.CLOUDFLARE_DOCS_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_WORKERS_ACCOUNT_ID || secrets.CLOUDFLARE_DOCS_ACCOUNT_ID }}
-        run: node scripts/prepare-mcp-deploy.mjs
-      - name: Deploy main Dock MCP Worker
+      - name: Install MCP parser dependency
+        run: npm ci --prefix mcp --ignore-scripts
+      - name: Deploy main Dock MCP Worker and set shared shard secret
         working-directory: mcp
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN || secrets.CLOUDFLARE_DOCS_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_WORKERS_ACCOUNT_ID || secrets.CLOUDFLARE_DOCS_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 deploy --config wrangler.deploy.jsonc
+        run: |
+          npx --yes wrangler@4 deploy --config wrangler.jsonc
+          SHARD_HMAC_SECRET="$(node -e "const crypto = require('node:crypto'); process.stdout.write(crypto.createHmac('sha256', process.env.CLOUDFLARE_API_TOKEN).update('Dock MCP shared shard key v1').digest('hex'))")"
+          echo "::add-mask::$SHARD_HMAC_SECRET"
+          printf '%s' "$SHARD_HMAC_SECRET" | npx --yes wrangler@4 secret put SHARD_HMAC_SECRET --config wrangler.jsonc
       - name: Deploy MCP documentation Worker
         working-directory: mcp
         env:

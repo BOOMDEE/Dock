@@ -1,3 +1,5 @@
+import { dispatchShards, MAX_DOCUMENT_FILE_BYTES } from './range-shards.mjs'
+
 const DOCK_ORIGIN = 'https://dock.boomdee.dpdns.org'
 const MCP_HOST = 'dock.boomdee.dpdns.org'
 const DOCS_ORIGIN = 'https://docs.mcp.dock.boomdee.dpdns.org'
@@ -5,7 +7,6 @@ const MCP_PATHS = new Set(['/mcp', '/mcp/'])
 const MAX_REQUEST_BYTES = 64 * 1024
 const MAX_UPSTREAM_BYTES = 2 * 1024 * 1024
 const MAX_TEXT_FILE_BYTES = 128 * 1024
-const MAX_DOCUMENT_FILE_BYTES = 8 * 1024 * 1024
 const REQUESTS_PER_MINUTE = 30
 const DAILY_UNITS_PER_IP = 500
 const GLOBAL_DAILY_UNITS = 10000
@@ -81,7 +82,7 @@ const TOOLS = [
   },
   {
     name: 'read_file_content',
-    description: 'Extract readable text from a public text file, PDF, or modern Word, PowerPoint, and Excel document. Source file limit: 8 MiB; expanded document data: 500 MiB; returned text: 128 KiB.',
+    description: 'Extract readable text from a public text file, PDF, or modern Word, PowerPoint, and Excel document. Document source file limit: 500 MiB; expanded Office XML data: 500 MiB; returned text: 128 KiB. PDF pages and independent Office XML entries may be processed concurrently by five Workers from the same file.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', description: 'Relative path of a public text or supported document file.', minLength: 1, maxLength: 1024 } },
@@ -246,9 +247,11 @@ function visibleError(error) {
   if (error?.message === 'unsupported-text-file') return 'This file type is not supported by read_text_file.'
   if (error?.message === 'file-too-large') return 'Text files larger than 128 KiB cannot be read through MCP.'
   if (error?.message === 'unsupported-document-file') return 'This file type is not supported by read_file_content.'
-  if (error?.message === 'document-too-large') return 'Documents larger than 8 MiB cannot be read through MCP.'
+  if (error?.message === 'document-too-large') return 'Documents larger than 500 MiB cannot be read through MCP.'
   if (error?.message === 'document-expansion-too-large') return 'The document expands beyond the 500 MiB MCP processing limit.'
-  if (error?.message === 'document-parser-unavailable') return 'The parser Worker for this document type is not deployed or bound.'
+  if (error?.message === 'document-parser-unavailable') return 'The collaborative parser Workers are not configured or available.'
+  if (error?.message === 'document-source-changed') return 'The file changed during reading; retry the request.'
+  if (error?.message === 'document-range-limit') return 'The document required too many range reads to finish safely.'
   if (error?.message === 'document-parse-failed') return 'Dock could not extract readable text from this document.'
   if (error?.message === 'body-too-large') return 'The file exceeds the MCP text response limit.'
   if (error?.message === 'Invalid path.' || error?.message === 'A file path is required.' || error?.message === 'This path is not available.') return error.message
@@ -286,35 +289,7 @@ async function readTextFile(path) {
   return { path: normalized, sizeBytes: new TextEncoder().encode(content).byteLength, content }
 }
 
-async function readLimitedBytes(stream, maxBytes, limitError = 'document-too-large') {
-  if (!stream) return new Uint8Array()
-  const reader = stream.getReader()
-  const chunks = []
-  let total = 0
-  try {
-    while (true) {
-      const { value, done } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > maxBytes) {
-        await reader.cancel()
-        throw new Error(limitError)
-      }
-      chunks.push(value)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return bytes
-}
-
-async function readDocumentBytes(path) {
+async function readDocumentMetadata(path) {
   const url = new URL('/api/raw/', DOCK_ORIGIN)
   url.searchParams.set('path', `/${path}`)
   const head = await fetch(url.toString(), { method: 'HEAD', headers: { Accept: '*/*' }, redirect: 'manual' })
@@ -322,38 +297,12 @@ async function readDocumentBytes(path) {
     await head.body?.cancel()
     throw new Error(head.status === 401 || head.status === 404 ? 'public-file-not-found' : 'dock-unavailable')
   }
-  const announcedLength = Number(head.headers.get('Content-Length'))
-  if (Number.isFinite(announcedLength) && announcedLength > MAX_DOCUMENT_FILE_BYTES) throw new Error('document-too-large')
-  const response = await fetch(url.toString(), { method: 'GET', headers: { Accept: '*/*' }, redirect: 'manual' })
-  if (!response.ok) {
-    await response.body?.cancel()
-    throw new Error(response.status === 401 || response.status === 404 ? 'public-file-not-found' : 'dock-unavailable')
-  }
-  return readLimitedBytes(response.body, MAX_DOCUMENT_FILE_BYTES)
-}
-
-async function parseDocumentWithWorker(env, extension, bytes) {
-  const bindingName = extension === 'pdf' ? 'PDF_PARSER'
-    : extension === 'docx' || extension === 'docm' ? 'WORD_PARSER'
-      : extension === 'pptx' || extension === 'pptm' ? 'SLIDES_PARSER'
-        : extension === 'xlsx' || extension === 'xlsm' ? 'SHEETS_PARSER' : null
-  const service = bindingName ? env?.[bindingName] : null
-  if (!service || typeof service.fetch !== 'function') throw new Error('document-parser-unavailable')
-
-  let response
-  try {
-    response = await service.fetch(new Request('https://dock-mcp-parser.internal/parse', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream', 'X-Dock-Document-Type': extension },
-      body: bytes,
-    }))
-  } catch {
-    throw new Error('document-parser-unavailable')
-  }
-  const result = await readJsonResponse(response, MAX_UPSTREAM_BYTES)
-  if (!response.ok) throw new Error(typeof result?.error === 'string' ? result.error : 'document-parse-failed')
-  if (typeof result?.content !== 'string' || typeof result?.truncated !== 'boolean') throw new Error('document-parse-failed')
-  return result
+  const size = Number(head.headers.get('Content-Length'))
+  if (Number.isSafeInteger(size) && size > MAX_DOCUMENT_FILE_BYTES) throw new Error('document-too-large')
+  if (!Number.isSafeInteger(size) || size <= 0) throw new Error('document-parse-failed')
+  const etag = head.headers.get('ETag')
+  if (typeof etag !== 'string' || etag.length < 2 || etag.length > 256 || etag.startsWith('W/')) throw new Error('document-parse-failed')
+  return { size, etag }
 }
 
 async function readFileContent(path, env) {
@@ -370,10 +319,10 @@ async function readFileContent(path, env) {
     throw new Error('unsupported-document-file')
   }
 
-  const bytes = await readDocumentBytes(normalized)
-  const extracted = await parseDocumentWithWorker(env, extension, bytes)
+  const { size, etag } = await readDocumentMetadata(normalized)
+  const extracted = await dispatchShards({ extension, path: normalized, size, etag, env })
   if (!extracted.content.trim()) throw new Error('document-parse-failed')
-  return { path: normalized, fileType: extension, sizeBytes: bytes.length, ...extracted }
+  return { path: normalized, fileType: extension, sizeBytes: size, ...extracted }
 }
 
 async function callTool(name, args = {}, env) {

@@ -1,66 +1,59 @@
 # Dock MCP
 
-Public, read-only MCP endpoint for the files already visible in Dock.
+Dock 公共文件的只读 MCP 接口。
 
-- Endpoint: `https://dock.boomdee.dpdns.org/mcp`
-- Documentation: `https://docs.mcp.dock.boomdee.dpdns.org/`
-- Authentication: none, by request
-- Transport: stateless Streamable HTTP over `POST`
-- MCP Worker: `worker.mjs`
-- Documentation Worker: `docs-worker.mjs`
+- Endpoint：`https://dock.boomdee.dpdns.org/mcp`
+- 文档：`https://docs.mcp.dock.boomdee.dpdns.org/`
+- Transport：无状态 Streamable HTTP over `POST`
+- 主 Worker：`worker.mjs`
+- 文档 Worker：`docs-worker.mjs`
 
-## Tools
+## 工具
 
-- `browse_directory(prefix?, cursor?)` — browse one page (up to 100 entries) of a public directory.
-- `search_files(query, limit?)` — search public files and return at most 50 results.
-- `get_file_info(path)` — read public file metadata.
-- `get_download_link(path)` — return a Dock URL for a public download.
-- `read_text_file(path)` — read allowlisted text/source extensions up to 128 KiB.
-- `read_file_content(path)` — extract text from allowlisted text files, PDFs, and modern Office documents (`.docx`/`.docm`, `.pptx`/`.pptm`, `.xlsx`/`.xlsm`). Source documents are limited to 8 MiB, expanded parsing data to 500 MiB, and returned text to 128 KiB. Scanned or encrypted PDFs and PDFs with unsupported filters/font encodings may not yield text; legacy `.doc`/`.ppt`/`.xls` files are not parsed.
+- `browse_directory(prefix?, cursor?)` — 浏览公开目录，每页最多 100 项。
+- `search_files(query, limit?)` — 搜索公开文件，最多返回 50 条。
+- `get_file_info(path)` — 读取公开文件元信息。
+- `get_download_link(path)` — 返回 Dock 下载地址。
+- `read_text_file(path)` — 读取允许的文本/源码文件，单文件最多 128 KiB。
+- `read_file_content(path)` — 提取 PDF、现代 Office 文档（`.docx`/`.docm`、`.pptx`/`.pptm`、`.xlsx`/`.xlsm`）和允许的文本文件内容。PDF/Office 源文件最多 500 MiB；Office 选中 XML 的展开总量最多 500 MiB；返回正文最多 128 KiB。单次调用仍按 10 单位计入现有配额。
 
-No MCP tool writes, uploads, deletes, renames, or accesses the separate upload bucket. Paths are relative; traversal, `.password`, control characters, and backslashes are rejected. The Worker never accepts protected-route tokens or forwards caller headers to Dock. Directory visibility and file reads are delegated to Dock's existing public APIs, which continue to enforce protected-route visibility.
+扫描 PDF、加密 PDF 或某些不兼容的 PDF filter/font encoding 可能无法提取正文；ZIP64、加密 ZIP，以及旧式 `.doc`/`.ppt`/`.xls` 不支持。
 
-## Five-Worker architecture
+## 同一文件的五 Worker 协作
 
-The main `dock-mcp` Worker handles MCP requests, public-file retrieval, and existing quota checks. It routes document bytes through Service Bindings to four dedicated parser Workers: PDF, Word, PowerPoint, and Excel. Parser Workers have no public `workers.dev` route. This is a modular split, not a parallel compute pool: a single compressed stream is processed by one parser Worker, and Cloudflare combines parent and child CPU for the request. The existing CPU configuration and quotas are unchanged; see [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) and [Service Bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/). The 500 MiB boundary tests run locally; Cloudflare production CPU for a 500 MiB payload has not yet been benchmarked.
+主 `dock-mcp` 与四个 parser Worker 组成一个按需池。对同一个 PDF，主 Worker 先通过 HEAD 读取大小和强 ETag，再用 PDF.js 的 HTTP Range 读取 PDF 结构；在页数允许时，将不同逻辑页范围并发分给五个 Worker。所有 Worker 从同一 Dock 文件读取各自需要的 Range，并在每次读取时携带 `If-Match`、核对 ETag 和 `Content-Range`。
 
-## Limits
+现代 Office 文件按完整 XML ZIP entry 分组，不按任意压缩字节拆分。多个幻灯片或工作表可由多个 Worker 并行处理；DOCX 通常只有一个 `word/document.xml` DEFLATE entry，因此不能在 entry 内进一步分片。单页 PDF 或只有一个可解析 XML entry 的 Office 文件也会使用较少 Worker。
 
-Limits are enforced by one Cloudflare Durable Object with SQLite storage, not process memory:
+四个 parser 通过公开 `workers.dev` 的 `/shard` HTTP 路由接收短时 HMAC 签名请求；无有效签名不会解析文件。现有 CPU 设置和 MCP 配额维持原值；独立 Worker 调用仍各自受平台限制，实际 Cloudflare 用量按账户套餐和请求量计算。详见 [项目架构与测试边界](./PROJECT-README.md)。
 
-- 30 MCP HTTP requests per minute per source IP.
-- 500 daily units per source IP.
-- 10,000 daily units across the service.
-- Costs: normal RPCs, directory browse, metadata, and download link = 1 unit; `read_text_file` = 5 units; `read_file_content` and searches = 10 units.
-- Daily units reset at 00:00 UTC. Requests behind the same NAT/share the same IP quota. IP addresses are hashed before storage.
+## 配额
 
-The global daily cap protects the shared public service; it is not per-user billing. If it is reached, MCP requests resume after the next UTC day boundary. Search results are capped, but Dock's existing search API scans the public object index; apply the MCP quota and monitor usage.
+配额仍由 SQLite Durable Object 维护：每个来源 IP 每分钟 30 次、每日 500 单位；全站每日 10,000 单位。普通 RPC、目录浏览、元数据和下载链接各 1 单位；`read_text_file` 为 5 单位；`read_file_content` 和搜索各 10 单位。每日单位按 UTC 午夜重置；共享 NAT 的客户端共用 IP 配额；存储 IP 的 SHA-256 摘要。
 
-## Tests
+## 本地测试
 
-Run the MCP Worker unit tests with `npm run test:mcp`. Run `npm run test:mcp:stress` for streamed 500 MiB exact-limit and over-limit tests across PDF, DOCX, PPTX, and XLSX. The Actions deployment workflow runs both before deployment.
+```sh
+npm ci --prefix mcp
+npm run test:mcp
+npm run test:mcp:stress
+```
 
-## Cloudflare deployment notes
+`test:mcp` 覆盖同一多页 PDF 最多五 Worker 协作、签名请求、配额以及解析路径；`test:mcp:stress` 用真实 PDF.js 对稀疏 500 MiB 虚拟 PDF 测试 Range 读取和文字提取。四个 parser 仓库分别运行 `npm ci && npm test`。
 
-`worker.mjs` exports `DockMcpQuotaDurableObject`. A new Durable Object class must be migrated before it is bound to a Worker. For a fresh installation:
+## 部署
 
-1. Upload `worker.mjs` to script `dock-mcp` with a SQLite migration `{ "new_tag": "v1", "new_sqlite_classes": ["DockMcpQuotaDurableObject"] }` and no Durable Object binding.
-2. Upload the same module again with binding `{ "type": "durable_object_namespace", "name": "MCP_QUOTA", "class_name": "DockMcpQuotaDurableObject" }` and no new migration.
-3. Add the Worker route `dock.boomdee.dpdns.org/mcp*` to `dock-mcp`.
-4. Upload `docs-worker.mjs` to `dock-mcp-docs`, then attach the custom domain `docs.mcp.dock.boomdee.dpdns.org`.
+在 Dock 仓库进入 **Actions → Deploy selected Dock MCP Workers → Run workflow**。部署前会跑主 Worker、parser Worker 和 500 MiB Range 测试；所选 parser 先部署，主 MCP Worker 随后部署，文档 Worker仍按原流程更新。五个选择默认全开。
 
-Do not attach the MCP route until the second deployment has the quota binding. The Worker fails closed with HTTP 503 if the quota service is unavailable.
+需要仓库 Secrets：`CLOUDFLARE_WORKERS_API_TOKEN` 与 `CLOUDFLARE_WORKERS_ACCOUNT_ID`，也接受原有的 `CLOUDFLARE_DOCS_*` 名称。Actions 为五个 Worker 设置相同的 `SHARD_HMAC_SECRET`，不会将该值保存到源码。
 
-For the five Worker rollout, use **Actions → Deploy selected Dock MCP Workers**. It validates the selected targets, tests the main parser and each selected parser repository, deploys selected parser Workers first, then detects all already-deployed parsers and binds them to the main Worker. Detection failure stops deployment instead of removing existing bindings. When `main` is selected, the workflow also updates the existing documentation Worker and preserves its custom domain. At least one of the five targets must be selected. The workflow expects `CLOUDFLARE_WORKERS_API_TOKEN` and `CLOUDFLARE_WORKERS_ACCOUNT_ID` repository secrets (it also accepts the existing `CLOUDFLARE_DOCS_*` names as fallbacks). No CPU override or new paid service is configured. See [Project architecture](./PROJECT-README.md).
+## 协议
 
-## Protocol notes
+支持 MCP protocol revisions `2025-03-26`、`2025-06-18`、`2025-11-25` 和 `2026-07-28`。接口返回 JSON 响应，不提供长连接 GET stream；检查 Host、浏览器 Origin 和请求体大小，并校验 2026-era 请求的 `MCP-Protocol-Version`、`Mcp-Method` 与 `Mcp-Name` 一致性。
 
-The endpoint accepts supported protocol revisions `2025-03-26`, `2025-06-18`, `2025-11-25`, and `2026-07-28`. It returns JSON responses (no long-lived GET stream), validates host and browser Origin, restricts request bodies, and requires the `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` consistency checks for 2026-era messages.
-
-## References
+## 参考
 
 - [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
-- [MCP TypeScript SDK — HTTP serving](https://ts.sdk.modelcontextprotocol.io/v2/serving/http)
-- [Cloudflare Workers custom domains and routes](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+- [Cloudflare Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+- [Cloudflare Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
 - [Cloudflare Durable Objects and SQLite](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
-- [Cloudflare Durable Object class migrations](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/)

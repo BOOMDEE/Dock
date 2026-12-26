@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
-import { getObjectForPath, cleanPath } from '../../utils/r2Compat'
+import { getObjectForPath, cleanPath, rangeFailureStatus } from '../../utils/r2Compat'
 import { authorizeR2Path, getR2RequestToken, setR2AuthCacheHeaders } from '../../utils/r2Auth'
 
 const contentTypes: Record<string, string> = {
@@ -45,20 +45,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const range = typeof req.headers.range === 'string' ? req.headers.range : undefined
-    const { key, object } = await getObjectForPath(path, range)
+    const ifMatch = typeof req.headers['if-match'] === 'string' ? req.headers['if-match'] : undefined
+    const { key, object } = await getObjectForPath(path, range, ifMatch)
     if (!object.Body) return res.status(404).json({ error: 'Object not found.' })
     const ext = '.' + (key.split('.').pop() || '').toLowerCase()
     res.setHeader('Content-Type', object.ContentType || contentTypes[ext] || 'application/octet-stream')
+    if (typeof object.ETag === 'string') res.setHeader('ETag', object.ETag)
     if (req.query.download === '1') {
       res.setHeader('Content-Disposition', contentDisposition(key.split('/').pop() || 'download'))
     }
     if (typeof object.ContentLength === 'number') {
       res.setHeader('Content-Length', String(object.ContentLength))
       res.setHeader('Accept-Ranges', 'bytes')
-      if (range && object.ContentRange) {
-        res.statusCode = 206
-        res.setHeader('Content-Range', object.ContentRange)
-      }
+    }
+    if (range && object.ContentRange) {
+      res.statusCode = 206
+      res.setHeader('Content-Range', object.ContentRange)
     }
     if (req.method === 'HEAD') {
       ;(object.Body as Readable).destroy()
@@ -67,7 +69,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await pipeline(object.Body as Readable, res)
   } catch (error) {
     console.error('R2 raw read failed:', error instanceof Error ? error.name : 'UnknownError')
-    if (!res.headersSent) res.status(404).json({ error: 'Object not found.' })
+    const rangeStatus = rangeFailureStatus(error)
+    if (!res.headersSent && rangeStatus) res.status(rangeStatus).end()
+    else if (!res.headersSent) res.status(404).json({ error: 'Object not found.' })
     else res.destroy()
   }
 }

@@ -9,6 +9,9 @@
       "zone_name": "boomdee.dpdns.org"
     }
   ],
+  "vars": {
+    "WORKERS_SUBDOMAIN": "boomdee"
+  },
   "durable_objects": {
     "bindings": [
       {
@@ -23,24 +26,6 @@
       "new_sqlite_classes": [
         "DockMcpQuotaDurableObject"
       ]
-    }
-  ],
-  "services": [
-    {
-      "binding": "PDF_PARSER",
-      "service": "dock-mcp-pdf-worker"
-    },
-    {
-      "binding": "WORD_PARSER",
-      "service": "dock-mcp-word-worker"
-    },
-    {
-      "binding": "SLIDES_PARSER",
-      "service": "dock-mcp-slides-worker"
-    },
-    {
-      "binding": "SHEETS_PARSER",
-      "service": "dock-mcp-sheets-worker"
     }
   ]
 }

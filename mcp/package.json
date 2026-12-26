@@ -1,0 +1,12 @@
+{
+  "name": "dock-mcp-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/range-shards.test.mjs"
+  },
+  "dependencies": {
+    "pdfjs-dist": "5.4.394"
+  }
+}

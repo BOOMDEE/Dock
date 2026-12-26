@@ -18,32 +18,28 @@
       "input": "DEPLOY_PDF",
       "kind": "parser",
       "repository": "BOOMDEE/dock-mcp-pdf-worker",
-      "script": "dock-mcp-pdf-worker",
-      "binding": "PDF_PARSER"
+      "script": "dock-mcp-pdf-worker"
     },
     {
       "id": "word",
       "input": "DEPLOY_WORD",
       "kind": "parser",
       "repository": "BOOMDEE/dock-mcp-word-worker",
-      "script": "dock-mcp-word-worker",
-      "binding": "WORD_PARSER"
+      "script": "dock-mcp-word-worker"
     },
     {
       "id": "slides",
       "input": "DEPLOY_SLIDES",
       "kind": "parser",
       "repository": "BOOMDEE/dock-mcp-slides-worker",
-      "script": "dock-mcp-slides-worker",
-      "binding": "SLIDES_PARSER"
+      "script": "dock-mcp-slides-worker"
     },
     {
       "id": "sheets",
       "input": "DEPLOY_SHEETS",
       "kind": "parser",
       "repository": "BOOMDEE/dock-mcp-sheets-worker",
-      "script": "dock-mcp-sheets-worker",
-      "binding": "SHEETS_PARSER"
+      "script": "dock-mcp-sheets-worker"
     }
   ]
 }

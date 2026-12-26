@@ -1,35 +1,35 @@
-# Dock MCP — 500 MiB streamed document parsing
+# Dock MCP — 同一大型文件的五 Worker 协作解析
 
-Five public repositories, five Cloudflare Workers: one client-facing MCP Worker and four private-by-binding format parsers.
+Dock MCP 使用一个面向客户端的主 Worker 和四个可共享处理分片的 parser Worker。五个 Worker 组成按需池：同一次解析中的 PDF 页范围或独立 Office XML ZIP entry 可以并发分配给主 Worker 与四个 parser Worker。它们不是按文件拆任务，也不是只允许某一 Worker 解析某一种格式。
 
-## Repositories and Workers
+## 五个仓库与 Worker
 
-| Role | Repository | Cloudflare Worker | Formats |
-| --- | --- | --- | --- |
-| Main MCP | [BOOMDEE/Dock](https://github.com/BOOMDEE/Dock) | `dock-mcp` | MCP tools, public-file retrieval, quota checks, parser routing |
-| PDF parser | [dock-mcp-pdf-worker](https://github.com/BOOMDEE/dock-mcp-pdf-worker) | `dock-mcp-pdf-worker` | PDF |
-| Word parser | [dock-mcp-word-worker](https://github.com/BOOMDEE/dock-mcp-word-worker) | `dock-mcp-word-worker` | DOCX, DOCM |
-| PowerPoint parser | [dock-mcp-slides-worker](https://github.com/BOOMDEE/dock-mcp-slides-worker) | `dock-mcp-slides-worker` | PPTX, PPTM |
-| Excel parser | [dock-mcp-sheets-worker](https://github.com/BOOMDEE/dock-mcp-sheets-worker) | `dock-mcp-sheets-worker` | XLSX, XLSM |
+| Worker | 仓库 | 在共享池中的能力 |
+| --- | --- | --- |
+| 主 MCP | [BOOMDEE/Dock](https://github.com/BOOMDEE/Dock) · `dock-mcp` | MCP 请求、配额、分片协调；也处理一个分片 |
+| parser 1 | [dock-mcp-pdf-worker](https://github.com/BOOMDEE/dock-mcp-pdf-worker) · `dock-mcp-pdf-worker` | PDF 页范围与 Office XML entry 分片 |
+| parser 2 | [dock-mcp-word-worker](https://github.com/BOOMDEE/dock-mcp-word-worker) · `dock-mcp-word-worker` | PDF 页范围与 Office XML entry 分片 |
+| parser 3 | [dock-mcp-slides-worker](https://github.com/BOOMDEE/dock-mcp-slides-worker) · `dock-mcp-slides-worker` | PDF 页范围与 Office XML entry 分片 |
+| parser 4 | [dock-mcp-sheets-worker](https://github.com/BOOMDEE/dock-mcp-sheets-worker) · `dock-mcp-sheets-worker` | PDF 页范围与 Office XML entry 分片 |
 
-The four parser Workers have no public route (`workers_dev: false`); the main Worker invokes them only through Service Bindings. A parser-only rollout stages a parser script but does not update the main Worker. When deploying `main`, the workflow detects all existing format parsers in the account and binds them, including previously deployed parsers not selected in the current run. If detection fails, deployment stops instead of removing bindings.
+parser Worker 使用 `workers.dev` 的 `/shard` HTTP 路由。请求体由主 Worker 以 HMAC-SHA-256 签名，签名有效期 60 秒；所有 Worker 都从同一 Dock 源文件按 Range 读取，并检查强 ETag、`If-Match` 与 `Content-Range`，避免分片来自文件变更前后的混合版本。parser 路由虽可从公网访问，但没有有效签名不能启动解析。
 
-## Fixed limits
+## 文件大小、分片和边界
 
-- Original document input: 8 MiB maximum.
-- Cumulative expanded parsing data: 500 MiB maximum.
-- Returned text: 128 KiB maximum.
-- `read_file_content`: 10 quota units. Existing per-IP and global quota rules remain unchanged.
-- Existing Worker CPU configuration is not changed. No CPU override, queue, paid CPU tier, or additional paid service is introduced by the deployment workflow.
+- PDF 与现代 Office 源文件：最多 500 MiB；返回正文：最多 128 KiB；`read_file_content` 配额成本仍为 10 单位。
+- PDF.js 通过最多 8 MiB 的 Range 请求读取文件；在页数允许时，最多五个 Worker 各自打开同一 PDF，并处理不同逻辑页范围。单页或少页 PDF 会使用较少 Worker。
+- Office 文档按完整 XML ZIP entry 分组。DEFLATE 压缩流有状态，不会按任意压缩字节位置切开。被选中的 XML 展开总量最多 500 MiB。
+- DOCX 通常只有一个 `word/document.xml`；这个完整 entry 由一个 Worker 解析，不能拆成并行的压缩字节块。PPTX 的多张幻灯片、XLSX 的多张工作表等存在多个独立 XML entry 时才可分给多个 Worker。
+- ZIP64 与加密 ZIP 不支持。扫描 PDF、加密 PDF、某些 PDF filter/font encoding 也可能无法提取文字。文本文件原有 128 KiB 读取上限不变。
 
-The PDF implementation scans the 8 MiB source to locate supported streams, then decompresses and tokenizes them incrementally. Office ZIP entries and XML are processed as streams. Local boundary tests cover exactly 500 MiB and reject over-limit test inputs. Cloudflare production CPU at a 500 MiB boundary has not yet been benchmarked; the deployment does not raise the existing CPU limit.
+本地使用 PDF.js 对一个稀疏的 500 MiB 虚拟 PDF 做了真实 Range 读取测试：从该源读取 3 MiB（3 个 Range，最大单次 1 MiB）并提取正文。主 Worker 的集成测试还检查同一个多页 PDF 被分给最多五个 Worker；这不是对每种真实 500 MiB PDF 内容或生产运行时 CPU 的性能保证。每次 Worker 调用仍遵守现有 CPU 限制；保持 CPU 设置和 MCP 配额原值不变。
 
-## Worker split does not multiply compute
+## 配额与部署
 
-A file is sent to one format-specific parser Worker; the four parser Workers do not run in parallel on arbitrary pieces of one compressed stream. A DEFLATE stream carries state across bytes and cannot be safely split at arbitrary offsets. Cloudflare Service Bindings do not add a request fee on the Standard model, but parent and child CPU is combined for the request, so this architecture does not bypass the configured CPU limit or provide a fivefold allowance. See [Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [Service Bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/), and [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/).
+Durable Object 配额保持原样：每 IP 每分钟 30 次、每 IP 每日 500 单位、全站每日 10,000 单位；文件内容解析仍为 10 单位。HTTP 分片是独立 Worker 调用，Cloudflare 用量与费用按账户套餐及实际请求/执行量计算。
 
-## One-click deployment
+GitHub Actions 的 **Deploy selected Dock MCP Workers** 会先运行主 MCP 测试、四个 parser 的边界测试和 500 MiB PDF Range 压测，再部署所选 parser Worker，最后部署主 Worker与文档 Worker。每个 Worker 的 `SHARD_HMAC_SECRET` 均由该次部署使用的 Cloudflare API token 派生并在部署时通过 Wrangler secret 注入；密钥不会写入仓库。默认选择五个解析 Worker，确保完整协作池已部署。
 
-Use **Actions → Deploy selected Dock MCP Workers → Run workflow** in the main repository. The workflow validates the chosen targets, runs the main unit and 500 MiB boundary tests, tests each selected public parser repository, deploys selected parser Workers first, and deploys the main Worker last with Service Bindings for all detected, already-deployed parsers. When `main` is selected, the workflow also updates the existing documentation Worker. The five checkboxes cover only the main and parser Workers, and the workflow fails if all five are off.
+仓库 Secrets 需提供 `CLOUDFLARE_WORKERS_API_TOKEN` 与 `CLOUDFLARE_WORKERS_ACCOUNT_ID`；兼容现有 `CLOUDFLARE_DOCS_*` 名称。
 
-Configure repository secrets `CLOUDFLARE_WORKERS_API_TOKEN` and `CLOUDFLARE_WORKERS_ACCOUNT_ID`. The token needs permission to deploy Workers in the Dock Cloudflare account. Existing `CLOUDFLARE_DOCS_API_TOKEN` and `CLOUDFLARE_DOCS_ACCOUNT_ID` secrets are accepted as fallbacks.
+参考：[Cloudflare Workers limits](https://developers.cloudflare.com/workers/platform/limits/)、[Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)。

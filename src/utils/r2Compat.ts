@@ -212,8 +212,7 @@ export async function folderMetadataForPath(folderPath: string, manifest: Folder
   }
 }
 
-export async function getObjectForPath(path: string, range?: string) {
-  const config = getR2ServerConfig()
+export async function getObjectForPath(path: string, range?: string, ifMatch?: string, config: R2ServerConfig = getR2ServerConfig()) {
   const { manifest, storagePath } = await resolveStoragePath(path, config)
   if (!storagePath) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })
   const key = keyForResolvedPath(path, storagePath, manifest, config)
@@ -223,9 +222,14 @@ export async function getObjectForPath(path: string, range?: string) {
     displayPath: cleanPath(path),
     manifest,
     object: await config.client.send(
-      new GetObjectCommand({ Bucket: config.bucket, Key: key, ...(range ? { Range: range } : {}) })
+      new GetObjectCommand({ Bucket: config.bucket, Key: key, ...(range ? { Range: range } : {}), ...(ifMatch ? { IfMatch: ifMatch } : {}) })
     ),
   }
+}
+
+export function rangeFailureStatus(error: unknown): 412 | 416 | undefined {
+  const status = (error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode
+  return status === 412 || status === 416 ? status : undefined
 }
 
 export async function headObjectForPath(path: string) {

@@ -48,7 +48,7 @@ const HTML = `<!doctype html>
           <article class="tool"><code>get_file_info</code><p>读取文件名、大小和修改时间等公开元信息。</p></article>
           <article class="tool"><code>get_download_link</code><p>生成 Dock 站内下载地址，不返回存储桶地址或密钥。</p></article>
           <article class="tool"><code>read_text_file</code><p>读取常见文本和源代码文件，单文件最多 128 KiB。</p></article>
-          <article class="tool"><code>read_file_content</code><p>提取文本、PDF、现代 Word/PPT/Excel 文档内容；源文件最多 8 MiB、流式展开数据最多 500 MiB、返回正文最多 128 KiB。文档解析由主 Worker 路由到四个私有格式 Worker；它们不并行切割同一个压缩流，也不会增加单请求 CPU 配额。扫描件、加密 PDF 或不兼容的 PDF 编码可能无法提取正文。</p></article>
+          <article class="tool"><code>read_file_content</code><p>提取文本、PDF、现代 Word/PPT/Excel 文档内容；PDF/Office 源文件最多 500 MiB、Office XML 展开总量最多 500 MiB、返回正文最多 128 KiB。PDF 可按同一文件的逻辑页范围分给最多五个 Worker 并行提取；Office 按完整 XML ZIP entry 分组，不能拆开 DEFLATE entry。DOCX 通常只有一个 document.xml entry，因此只用一个分片 Worker。解析仍遵守现有 CPU 限制。扫描件、加密 PDF 或不兼容的 PDF 编码可能无法提取正文。</p></article>
         </div>
       </section>
       <section class="card" id="limits">
