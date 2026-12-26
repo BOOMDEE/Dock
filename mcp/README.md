@@ -27,6 +27,12 @@ Dock 公共文件的只读 MCP 接口。
 
 四个 parser 通过公开 `workers.dev` 的 `/shard` HTTP 路由接收短时 HMAC 签名请求；无有效签名不会解析文件。现有 CPU 设置和 MCP 配额维持原值；独立 Worker 调用仍各自受平台限制，实际 Cloudflare 用量按账户套餐和请求量计算。详见 [项目架构与测试边界](./PROJECT-README.md)。
 
+## 可选远端解析节点（设计中）
+
+对于超出 Worker 预算的场景，项目另行规划用户可自管的 Dock Remote Parser 节点；当前 Worker 路径仍是默认方案，远端处理必须由用户逐任务选择与确认。现有公开、免登录的只读 MCP 不会自动调用个人节点，Dock 尚未实现节点配对或远端任务 API。设计、安装骨架与阶段计划见 [Dock Remote Parser 文档](../docs/remote-parser/index.md)。
+
+实验边界：本地五进程实验处理过 212,347,296 字节、200 页数学 PDF，但每个 shard 的输出仍是 `truncated=true`，不证明完整全文提取；同一组 500 MiB 稀疏 PDF 测试只读取约 3 MiB Range 数据，也不证明真实 500 MiB 文件完整支持。详见 [实验记录](../docs/remote-parser/experiments.md)。这些本地实验未推送或部署，不应视为 Cloudflare Worker 容量或生产结果。
+
 ## 配额
 
 配额仍由 SQLite Durable Object 维护：每个来源 IP 每分钟 30 次、每日 500 单位；全站每日 10,000 单位。普通 RPC、目录浏览、元数据和下载链接各 1 单位；`read_text_file` 为 5 单位；`read_file_content` 和搜索各 10 单位。每日单位按 UTC 午夜重置；共享 NAT 的客户端共用 IP 配额；存储 IP 的 SHA-256 摘要。
