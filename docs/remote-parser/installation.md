@@ -1,11 +1,12 @@
 # 本地安装与容器验证
 
-> 这里的仓库是**本地 PDF 解析运行时与容器安全骨架**。Dock 节点配对、拉取任务、R2 临时凭证和生产 API 尚未实现；按照以下步骤运行并不会把服务器连接到 Dock，也不会公开解析端口。
+> 本页只安装 `dock-remote-parser` 的**离线 PDF CLI 原型**，不是 Dock 远端任务节点的部署指南。Dock 节点配对、拉取任务、R2 临时凭证和生产 API 尚未实现；按以下步骤运行不会连接 Dock，也不会启动 HTTP/MCP 解析端口。
 
 ## 要求
 
 - Linux 主机上的 Docker Engine 与 Docker Compose v2。
-- 对应项目的 [服务器安装仓库](https://github.com/BOOMDEE/dock-remote-parser)。
+- [离线 CLI 原型仓库](https://github.com/BOOMDEE/dock-remote-parser)。
+- 当前规范的[自托管本地 HTTP MCP 服务](/guide/parser-server)及其[仓库](https://github.com/BOOMDEE/dock-parser-server)是独立实现；它只读取 Dock 公开 PDF，不提供未来的账号配对与远端任务 API。
 - 足够的临时磁盘、内存与 CPU。初始容器配置是本地验证基线，不代表生产容量或统一文件大小承诺。
 
 ## 1. 获取源码与准备目录
