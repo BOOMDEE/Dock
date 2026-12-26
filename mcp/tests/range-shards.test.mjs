@@ -107,6 +107,14 @@ function rangeFetch(bytes, requests = []) {
   }
 }
 
+function within(promise, timeoutMs = 2000) {
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('test operation timed out')), timeoutMs)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
 test('accepts exactly 500 MiB metadata and rejects larger or weakly-versioned sources', () => {
   assert.doesNotThrow(() => createDockRangeSource({ path: 'large.pdf', size: MAX_DOCUMENT_FILE_BYTES, etag, fetchImpl: async () => new Response() }))
   assert.throws(() => createDockRangeSource({ path: 'large.pdf', size: MAX_DOCUMENT_FILE_BYTES + 1, etag, fetchImpl: async () => new Response() }), /document-parse-failed/)
@@ -129,6 +137,23 @@ test('PDF.js extracts pages through bounded Range requests instead of downloadin
   } finally {
     await session.close()
   }
+})
+
+test('PDF range-limit rejection does not race RangeReader registration or hang', async () => {
+  const bytes = makePdf(['range-limit-regression'], 16 * 1024 * 1024)
+  const source = createDockRangeSource({ path: 'reports/range-limit.pdf', size: bytes.length, etag, fetchImpl: rangeFetch(bytes) })
+  await assert.rejects(within(openPdfSession(source, { maxRequests: 0 })), /document-range-limit/)
+})
+
+test('PDF Range fetch failures cancel the loading task instead of leaving PDF.js pending', async () => {
+  const bytes = makePdf(['range-fetch-regression'])
+  const source = createDockRangeSource({
+    path: 'reports/range-fetch-failure.pdf',
+    size: bytes.length,
+    etag,
+    fetchImpl: async () => { throw new Error('synthetic-range-fetch-failure') },
+  })
+  await assert.rejects(within(openPdfSession(source)), /synthetic-range-fetch-failure/)
 })
 
 test('ZIP central-directory and full XML-entry reads are range-checked and stream extracted', async () => {

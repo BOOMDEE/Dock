@@ -35,7 +35,7 @@ export function createDockRangeSource({ path, size, etag, fetchImpl = fetch }) {
   const url = new URL('/api/raw/', DOCK_ORIGIN)
   url.searchParams.set('path', `/${path}`)
 
-  async function openRange(start, endExclusive) {
+  async function openRange(start, endExclusive, { signal } = {}) {
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(endExclusive) || start < 0 || endExclusive <= start || endExclusive > size) {
       throw new Error('document-parse-failed')
     }
@@ -48,6 +48,7 @@ export function createDockRangeSource({ path, size, etag, fetchImpl = fetch }) {
         'If-Match': etag,
       },
       redirect: 'manual',
+      signal,
     })
     const expectedRange = `bytes ${start}-${endExclusive - 1}/${size}`
     if (response.status !== 206 || response.headers.get('Content-Range') !== expectedRange
@@ -63,10 +64,10 @@ export function createDockRangeSource({ path, size, etag, fetchImpl = fetch }) {
     return response
   }
 
-  async function readRange(start, endExclusive, maxBytes = MAX_ZIP_DIRECTORY_BYTES + 65557) {
+  async function readRange(start, endExclusive, maxBytes = MAX_ZIP_DIRECTORY_BYTES + 65557, { signal } = {}) {
     const length = endExclusive - start
     if (!Number.isSafeInteger(length) || length <= 0 || length > maxBytes) throw new Error('document-parse-failed')
-    const response = await openRange(start, endExclusive)
+    const response = await openRange(start, endExclusive, { signal })
     const bytes = new Uint8Array(await response.arrayBuffer())
     if (bytes.byteLength !== length || response.headers.get('ETag') !== etag) throw new Error('document-source-changed')
     return bytes
@@ -160,30 +161,59 @@ export async function openPdfSession(source, { fetchImpl = fetch, maxRequests = 
   const pdfjs = await getPdfJs()
   const failures = []
   const pending = new Set()
+  const controller = new AbortController()
+  let rejectFailure
+  const failureSignal = new Promise((_, reject) => { rejectFailure = reject })
+  failureSignal.catch(() => {})
+  let state = 'active'
   let requestCount = 0
+  let loading
+  let destroyPromise
+
+  function destroyLoading() {
+    if (!loading) return Promise.resolve()
+    destroyPromise ||= loading.destroy().catch(() => {})
+    return destroyPromise
+  }
+
+  function fail(error) {
+    if (state !== 'active') return
+    failures.push(error)
+    state = 'failed'
+    controller.abort()
+    rejectFailure(error)
+    queueMicrotask(() => { void destroyLoading() })
+  }
+
+  async function settlePending() {
+    while (pending.size) await Promise.allSettled([...pending])
+  }
 
   class RangeTransport extends pdfjs.PDFDataRangeTransport {
     constructor() { super(source.size, new Uint8Array(), false) }
     requestDataRange(begin, end) {
+      if (state !== 'active') return
       requestCount += 1
       if (requestCount > maxRequests || end - begin > 8 * 1024 * 1024) {
-        failures.push(new Error('document-range-limit'))
-        this.onDataRange(begin, new Uint8Array())
+        fail(new Error('document-range-limit'))
         return
       }
-      const promise = source.readRange(begin, end, 8 * 1024 * 1024)
-        .then(bytes => this.onDataRange(begin, bytes))
-        .catch(error => {
-          failures.push(error)
-          this.onDataRange(begin, new Uint8Array())
+      const promise = source.readRange(begin, end, 8 * 1024 * 1024, { signal: controller.signal })
+        .then(bytes => {
+          if (state === 'active') this.onDataRange(begin, bytes)
         })
+        .catch(fail)
         .finally(() => pending.delete(promise))
       pending.add(promise)
+    }
+    abort() {
+      if (state === 'active') state = 'closed'
+      controller.abort()
     }
   }
 
   const transport = new RangeTransport()
-  const loading = pdfjs.getDocument({
+  loading = pdfjs.getDocument({
     range: transport,
     rangeChunkSize: 1024 * 1024,
     disableStream: true,
@@ -194,9 +224,13 @@ export async function openPdfSession(source, { fetchImpl = fetch, maxRequests = 
   })
   let document
   try {
-    document = await loading.promise
+    document = await Promise.race([loading.promise, failureSignal])
   } catch {
-    await Promise.allSettled([...pending])
+    if (state === 'active') {
+      state = 'failed'
+      controller.abort()
+    }
+    void destroyLoading()
     throw failures[0] || new Error('document-parse-failed')
   }
 
@@ -207,26 +241,42 @@ export async function openPdfSession(source, { fetchImpl = fetch, maxRequests = 
         throw new Error('document-parse-failed')
       }
       const output = new TextLimit(maxBytes)
-      for (let pageNumber = pageStart; pageNumber <= pageEnd && !output.truncated; pageNumber += 1) {
-        const page = await document.getPage(pageNumber)
-        const content = await page.getTextContent({ includeMarkedContent: false })
-        if (pageNumber > pageStart) output.append('\n')
-        output.append(`Page ${pageNumber}\n`)
-        for (const item of content.items) {
-          if (typeof item.str !== 'string') continue
-          output.append(item.str)
-          output.append(item.hasEOL ? '\n' : ' ')
-          if (output.truncated) break
+      try {
+        for (let pageNumber = pageStart; pageNumber <= pageEnd && !output.truncated; pageNumber += 1) {
+          const page = await Promise.race([document.getPage(pageNumber), failureSignal])
+          const content = await Promise.race([page.getTextContent({ includeMarkedContent: false }), failureSignal])
+          if (pageNumber > pageStart) output.append('\n')
+          output.append(`Page ${pageNumber}\n`)
+          for (const item of content.items) {
+            if (typeof item.str !== 'string') continue
+            output.append(item.str)
+            output.append(item.hasEOL ? '\n' : ' ')
+            if (output.truncated) break
+          }
+          page.cleanup()
         }
-        page.cleanup()
+      } catch (error) {
+        if (state === 'active') {
+          state = 'failed'
+          controller.abort()
+        }
+        void destroyLoading()
+        throw failures[0] || error
       }
-      await Promise.allSettled([...pending])
+      await settlePending()
       if (failures.length) throw failures[0]
       return { content: output.value.trim(), truncated: output.truncated }
     },
     async close() {
-      await loading.destroy().catch(() => {})
-      await Promise.allSettled([...pending])
+      const failed = state === 'failed'
+      if (state === 'active') state = 'closed'
+      controller.abort()
+      if (failed) {
+        void destroyLoading()
+        return
+      }
+      await destroyLoading()
+      await settlePending()
     },
   }
 }
