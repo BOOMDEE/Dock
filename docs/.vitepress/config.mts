@@ -10,6 +10,7 @@ export default defineConfig({
       { text: '首页', link: '/' },
       { text: '快速开始', link: '/guide/quickstart' },
       { text: '配置', link: '/guide/configuration' },
+      { text: '本地解析服务器', link: '/guide/parser-server' },
       { text: 'GitHub', link: 'https://github.com/BOOMDEE/Dock' },
     ],
     sidebar: [
@@ -26,6 +27,7 @@ export default defineConfig({
         items: [
           { text: '环境变量', link: '/guide/configuration' },
           { text: '匿名上传后端', link: '/guide/upload-backend' },
+          { text: '个人解析服务器（预览）', link: '/guide/parser-server' },
           { text: '安全与限制', link: '/guide/security' },
         ],
       },
