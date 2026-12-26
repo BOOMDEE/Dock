@@ -27,7 +27,9 @@ Dock Remote Parser 是 Dock 的可选、自托管解析节点方案：当前 Clo
 
 Dock MCP 当前文档将 PDF/现代 Office 源文件上限标为 500 MiB，返回文本上限为 128 KiB；这不是对真实 500 MiB 文件完整解析或返回全文的保证。本地 212 MB PDF 五进程实验也因现有输出上限而出现 `truncated=true`；稀疏 500 MiB 测试只读取约 3 MiB 数据。中等文件继续默认走 Worker；更大的可用范围和完整度仍需真实样本基准验证，远端节点的资源配置也不能替代此验证。详见[实验记录与能力边界](/remote-parser/experiments)。
 
-服务器安装仓库：[`BOOMDEE/dock-remote-parser`](https://github.com/BOOMDEE/dock-remote-parser)。跨仓库计划：[`Dock — Large-file parsing and remote nodes`](https://github.com/users/BOOMDEE/projects/2)。
+服务器安装仓库：[`BOOMDEE/dock-remote-parser`](https://github.com/BOOMDEE/dock-remote-parser)。跨仓库计划：[`Dock — Large Document Parsing`](https://github.com/users/BOOMDEE/projects/2)。
+
+主分支另有[个人解析服务器预览](/guide/parser-server)：它是独立的本地 MCP 方案，读取 Dock 公开文件；本专题的远端节点是需要逐任务确认、私有任务 API 与队列的后续设计，目前只有本地 PDF CLI 骨架。两者属于不同实现，并未互相接通。
 
 ## 文档导航
 
