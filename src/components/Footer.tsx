@@ -1,10 +1,10 @@
 import config from '../../config/site.config'
 
-const createFooterMarkup = () => ({
+const createFooterMarkup = () => {
   return {
     __html: config.footer,
   }
-})
+}
 
 const Footer = () => {
   if (!config.footer) return null
