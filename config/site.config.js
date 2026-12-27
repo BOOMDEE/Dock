@@ -11,13 +11,13 @@ module.exports = {
 
   // [OPTIONAL] This is the website icon to the left of the title inside the navigation bar. It should be placed under the
   // /public directory of your GitHub project (not your OneDrive folder!), and referenced here by its relative path to /public.
-  icons: '/icons/128.png',
+  icon: '/icons/128.png',
 
   // Prefix for KV Storage
   kvPrefix: process.env.KV_PREFIX || '',
 
   // The name of your website. Present alongside your icon.
-  title: 'Dock',
+  title: "Dock",
 
   // The folder that you are to share publicly with onedrive-vercel-index. Use '/' if you want to share your root folder.
   baseDirectory: '/',
@@ -25,20 +25,27 @@ module.exports = {
   // [OPTIONAL] This represents the maximum number of items to show in one page. Use it if you want to paginate the file list.
   maxItems: 100,
 
-  // [OPTIONAL] You can set a custom sort order for the file list. Use 'name' | 'size' | 'modified' here.
-  // If you want to use the name to sort, it will be in ascending order.
-  // If you want to use the size to sort, it will be in ascending order.
-  // If you want to use the modified time to sort, it will be in descending order.
-  sortBy: 'name',
+  // [OPTIONAL] This is the list of links to show in the navigation bar. Use it if you want to show links to other websites.
+  links: [
+    {
+      name: 'GitHub',
+      link: 'https://github.com/spencerwooo/onedrive-vercel-index',
+    },
+  ],
 
-  // [OPTIONAL] You can set a custom sort order for the file list. Use 'asc' | 'desc' here.
-  // If you set this to 'desc', it will be in descending order.
-  // If you set this to 'asc', it will be in ascending order.
-  sortOrder: 'desc',
+  // [OPTIONAL] This is the list of routes to protect with a password. Use it if you want to protect some folders.
+  protectedRoutes: [''],
 
-  // [OPTIONAL] The font for the website. You can set a custom font here.
-  // It is recommended to use a font that is available in Google Fonts.
-  googleFontSans: '',
+  // [OPTIONAL] Set this to 'link' if you want the file name to be a link to the file.
+  // Set this to 'download' if you want the file name to be a link to download the file.
+  // Set this to '' if you want the file name to be plain text.
+  fileNameShowLink: '',
+
+  // [OPTIONAL] Set this to 'link' if you want the file name to be a link to the file.
+  // Set this to 'download' if you want the file name to be a link to download the file.
+  // Set this to '' if you want the file name to be plain text.
+  // The default value is 'link'.
+  googleFontSans: 'Inter',
 
   // [OPTIONAL] The footer component. Use an empty string to hide the footer.
   footer: '',
@@ -48,5 +55,5 @@ module.exports = {
 
   // [OPTIONAL] The custom date formatting. Use the format of moment.js.
   // https://momentjs.com/docs/#/displaying/format/
-  datetimeFormat: 'MMM DD, YYYY HH:mm',
+  datetimeFormat: 'MMM DD YYYY',
 }
