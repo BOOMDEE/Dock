@@ -53,6 +53,10 @@ pnpm build
 - [R2 API tokens and permissions](https://developers.cloudflare.com/r2/api/tokens/)
 - UI inspiration: [onedrive-vercel-index](https://github.com/spencerwooo/onedrive-vercel-index)
 
+## License
+
+Dock's modifications and new modules are licensed under the [Apache License, Version 2.0](LICENSE) (`Copyright 2026-2027 尹嘉骐`). Portions derived from [onedrive-vercel-index](https://github.com/spencerwooo/onedrive-vercel-index) remain under their original MIT License (`Copyright (c) 2021 Spencer Woo`); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [NOTICE](NOTICE) for the full upstream notice and attribution.
+
 ---
 
 # Dock — 公开文件目录
@@ -120,3 +124,7 @@ Dock 另提供只读 MCP 接口：`https://dock.boomdee.dpdns.org/mcp`，支持 
 ## Dock Remote Parser（远端节点设计中）
 
 现有 Worker 仍是默认解析路径；可选自托管节点的计划、威胁模型、本地安装骨架和实验边界见[文档站源码](docs/remote-parser/index.md)，服务器安装仓库为 [`BOOMDEE/dock-remote-parser`](https://github.com/BOOMDEE/dock-remote-parser)。当前分支尚未将节点配对或私有任务 API 接入 Dock，公开只读 MCP 保持不变。公开 MCP 文档标注的 500 MiB 输入上限不是对真实大文件完整提取的保证；本地实验结果与截断情况见[实验记录](docs/remote-parser/experiments.md)。
+
+## 许可证
+
+Dock 的修改与新增模块采用 [Apache License, Version 2.0](LICENSE) 许可（`Copyright 2026-2027 尹嘉骐`）。衍生自 [onedrive-vercel-index](https://github.com/spencerwooo/onedrive-vercel-index) 的部分仍保留其原始 MIT License（`Copyright (c) 2021 Spencer Woo`），完整上游声明与署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [NOTICE](NOTICE)。
