@@ -7,16 +7,37 @@
     {
       "pattern": "dock.boomdee.dpdns.org/mcp*",
       "zone_name": "boomdee.dpdns.org"
+    },
+    {
+      "pattern": "dock.boomdee.dpdns.org/.well-known/oauth-protected-resource*",
+      "zone_name": "boomdee.dpdns.org"
+    },
+    {
+      "pattern": "dock.boomdee.dpdns.org/.well-known/oauth-authorization-server*",
+      "zone_name": "boomdee.dpdns.org"
     }
   ],
   "vars": {
-    "WORKERS_SUBDOMAIN": "boomdee"
+    "WORKERS_SUBDOMAIN": "boomdee",
+    "DOCK_ROOT_PREFIX": "浙江初中八年级上册教材",
+    "OWNER_GITHUB_LOGIN": "BOOMDEE",
+    "OWNER_GITHUB_ID": "102970970"
   },
+  "r2_buckets": [
+    {
+      "binding": "DOCK_BUCKET",
+      "bucket_name": "dock"
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {
         "name": "MCP_QUOTA",
         "class_name": "DockMcpQuotaDurableObject"
+      },
+      {
+        "name": "MCP_AUTH",
+        "class_name": "DockMcpAuthDurableObject"
       }
     ]
   },
@@ -25,6 +46,12 @@
       "tag": "v1",
       "new_sqlite_classes": [
         "DockMcpQuotaDurableObject"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "DockMcpAuthDurableObject"
       ]
     }
   ]

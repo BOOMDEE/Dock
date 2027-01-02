@@ -1,9 +1,40 @@
 import { dispatchShards, MAX_DOCUMENT_FILE_BYTES } from './range-shards.mjs'
+import {
+  authorizationServerMetadataResponse,
+  buildWwwAuthenticate,
+  DockMcpAuthDurableObject,
+  handleOAuthRequest,
+  protectedResourceMetadataResponse,
+  serveIconResponse,
+  verifyBearerToken,
+  verifyOwnerSessionCookie,
+} from './oauth.mjs'
+import {
+  handleSignedFileDownload,
+  normalizeRootPrefix,
+  ownerBrowseDirectory,
+  ownerGetFileInfo,
+  ownerReadDocumentFile,
+  ownerReadTextFile,
+  ownerSearchFiles,
+} from './r2-owner.mjs'
+
+export { DockMcpAuthDurableObject }
 
 const DOCK_ORIGIN = 'https://dock.boomdee.dpdns.org'
 const MCP_HOST = 'dock.boomdee.dpdns.org'
 const DOCS_ORIGIN = 'https://docs.mcp.dock.boomdee.dpdns.org'
 const MCP_PATHS = new Set(['/mcp', '/mcp/'])
+const PROTECTED_RESOURCE_PATHS = new Set([
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-protected-resource/mcp',
+  '/mcp/.well-known/oauth-protected-resource',
+])
+const AUTH_SERVER_PATHS = new Set([
+  '/.well-known/oauth-authorization-server',
+  '/.well-known/oauth-authorization-server/mcp/oauth',
+  '/mcp/oauth/.well-known/oauth-authorization-server',
+])
 const MAX_REQUEST_BYTES = 64 * 1024
 const MAX_UPSTREAM_BYTES = 2 * 1024 * 1024
 const MAX_TEXT_FILE_BYTES = 128 * 1024
@@ -22,7 +53,7 @@ const TEXT_EXTENSIONS = new Set([
 const TOOLS = [
   {
     name: 'browse_directory',
-    description: 'Browse one public Dock directory page. Protected folders are omitted. Use nextCursor to continue.',
+    description: 'Browse one Dock directory page visible under the current authorization scope (public-only, or including owner-protected folders for the GitHub owner). Use nextCursor to continue.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -35,7 +66,7 @@ const TOOLS = [
   },
   {
     name: 'search_files',
-    description: 'Search public Dock files by name. Results are capped at 50; protected folders are excluded.',
+    description: 'Search Dock files visible under the current authorization scope by path or name. Results are capped at 50.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -49,10 +80,10 @@ const TOOLS = [
   },
   {
     name: 'get_file_info',
-    description: 'Get metadata for one public file by its relative path.',
+    description: 'Get metadata for one file visible under the current authorization scope by its relative path.',
     inputSchema: {
       type: 'object',
-      properties: { path: { type: 'string', description: 'Relative path of a public file.', minLength: 1, maxLength: 1024 } },
+      properties: { path: { type: 'string', description: 'Relative path of the file.', minLength: 1, maxLength: 1024 } },
       required: ['path'],
       additionalProperties: false,
     },
@@ -60,10 +91,10 @@ const TOOLS = [
   },
   {
     name: 'get_download_link',
-    description: 'Get a public Dock download URL for a file. The URL remains subject to Dock visibility rules.',
+    description: 'Get a Dock download URL for a file. Owner-protected files return a short-lived signed URL when authorized as owner.',
     inputSchema: {
       type: 'object',
-      properties: { path: { type: 'string', description: 'Relative path of a public file.', minLength: 1, maxLength: 1024 } },
+      properties: { path: { type: 'string', description: 'Relative path of the file.', minLength: 1, maxLength: 1024 } },
       required: ['path'],
       additionalProperties: false,
     },
@@ -71,10 +102,10 @@ const TOOLS = [
   },
   {
     name: 'read_text_file',
-    description: 'Read a public text or source file up to 128 KiB. Binary files and larger files are not returned.',
+    description: 'Read a text or source file up to 128 KiB within the current authorization scope. Binary files and larger files are not returned.',
     inputSchema: {
       type: 'object',
-      properties: { path: { type: 'string', description: 'Relative path of a public text file.', minLength: 1, maxLength: 1024 } },
+      properties: { path: { type: 'string', description: 'Relative path of the text file.', minLength: 1, maxLength: 1024 } },
       required: ['path'],
       additionalProperties: false,
     },
@@ -82,10 +113,10 @@ const TOOLS = [
   },
   {
     name: 'read_file_content',
-    description: 'Extract readable text from a public text file, PDF, or modern Word, PowerPoint, and Excel document. Document source file limit: 500 MiB; expanded Office XML data: 500 MiB; returned text: 128 KiB. PDF pages and independent Office XML entries may be processed concurrently by five Workers from the same file.',
+    description: 'Extract readable text from a text file, PDF, or modern Word, PowerPoint, or Excel document within the current authorization scope. Limits: 500 MiB source file, 500 MiB expanded Office XML, 128 KiB returned text. In public mode, PDF pages and independent Office XML entries may use five Workers concurrently; in owner mode, parsing currently runs sequentially in the main Worker via the R2 binding (large files may hit Worker CPU limits). XLSX/XLSM extraction outputs raw XML <t>/<v> values without resolving shared string indices, so full spreadsheet cell semantics are not preserved.',
     inputSchema: {
       type: 'object',
-      properties: { path: { type: 'string', description: 'Relative path of a public text or supported document file.', minLength: 1, maxLength: 1024 } },
+      properties: { path: { type: 'string', description: 'Relative path of the text or supported document file.', minLength: 1, maxLength: 1024 } },
       required: ['path'],
       additionalProperties: false,
     },
@@ -145,7 +176,8 @@ function corsHeaders(origin) {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'content-type, accept, mcp-protocol-version, mcp-method, mcp-name',
+    'Access-Control-Allow-Headers': 'content-type, accept, authorization, mcp-protocol-version, mcp-method, mcp-name',
+    'Access-Control-Expose-Headers': 'WWW-Authenticate',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
   }
@@ -213,7 +245,16 @@ async function normalizePath(value, allowEmpty = false) {
   }
   const segments = value.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean)
   if (!allowEmpty && segments.length === 0) throw new Error('A file path is required.')
-  if (segments.some(segment => segment === '.' || segment === '..' || segment.toLowerCase() === '.password' || segment.includes('\\'))) {
+  if (
+    segments.some(
+      segment =>
+        segment === '.' ||
+        segment === '..' ||
+        segment.toLowerCase() === '.password' ||
+        segment.toLowerCase() === 'folder.yaml' ||
+        segment.includes('\\')
+    )
+  ) {
     throw new Error('This path is not available.')
   }
   return segments.join('/')
@@ -325,13 +366,18 @@ async function readFileContent(path, env) {
   return { path: normalized, fileType: extension, sizeBytes: size, ...extracted }
 }
 
-async function callTool(name, args = {}, env) {
+async function callTool(name, args = {}, env, auth = { role: 'anonymous' }) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Invalid tool arguments.')
+  const useOwnerR2 = auth?.role === 'owner' && Boolean(env?.DOCK_BUCKET)
+  const rootPrefix = normalizeRootPrefix(env?.DOCK_ROOT_PREFIX || '浙江初中八年级上册教材')
 
   if (name === 'browse_directory') {
     const prefix = await normalizePath(args.prefix ?? '', true)
     const cursor = args.cursor
     if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid page cursor.')
+    if (useOwnerR2) {
+      return ownerBrowseDirectory({ bucket: env.DOCK_BUCKET, rootPrefix, prefix, cursor, env, dockOrigin: DOCK_ORIGIN })
+    }
     const data = await dockJson('/api/r2/', { prefix, cursor })
     const items = Array.isArray(data.items) ? data.items : []
     const safeItems = items.map(item => {
@@ -357,6 +403,9 @@ async function callTool(name, args = {}, env) {
   if (name === 'search_files') {
     if (typeof args.query !== 'string' || args.query.trim().length === 0 || args.query.length > 200) throw new Error('Enter a search query of 1–200 characters.')
     const limit = Number.isInteger(args.limit) ? Math.max(1, Math.min(50, args.limit)) : 25
+    if (useOwnerR2) {
+      return ownerSearchFiles({ bucket: env.DOCK_BUCKET, rootPrefix, query: args.query, limit, env, dockOrigin: DOCK_ORIGIN })
+    }
     const matches = await dockJson('/api/search/', { q: args.query.trim() })
     if (!Array.isArray(matches)) throw new Error('dock-unavailable')
     const results = matches.slice(0, limit).map(item => {
@@ -373,15 +422,50 @@ async function callTool(name, args = {}, env) {
     return { query: args.query.trim(), results, returned: results.length, truncated: matches.length > limit }
   }
 
-  if (name === 'get_file_info') return getFileInfo(args.path)
+  if (name === 'get_file_info') {
+    if (useOwnerR2) {
+      const path = await normalizePath(args.path)
+      return ownerGetFileInfo({ bucket: env.DOCK_BUCKET, rootPrefix, path, env, dockOrigin: DOCK_ORIGIN })
+    }
+    return getFileInfo(args.path)
+  }
 
   if (name === 'get_download_link') {
-    const file = await getFileInfo(args.path)
+    const file = useOwnerR2
+      ? await ownerGetFileInfo({
+          bucket: env.DOCK_BUCKET,
+          rootPrefix,
+          path: await normalizePath(args.path),
+          env,
+          dockOrigin: DOCK_ORIGIN,
+        })
+      : await getFileInfo(args.path)
     return { path: file.path, name: file.name, downloadUrl: file.downloadUrl }
   }
 
-  if (name === 'read_text_file') return readTextFile(args.path)
-  if (name === 'read_file_content') return readFileContent(args.path, env)
+  if (name === 'read_text_file') {
+    if (useOwnerR2) {
+      const normalized = await normalizePath(args.path)
+      const extension = normalized.includes('.') ? normalized.split('.').pop().toLowerCase() : ''
+      if (!TEXT_EXTENSIONS.has(extension)) throw new Error('unsupported-text-file')
+      return ownerReadTextFile({ bucket: env.DOCK_BUCKET, rootPrefix, path: normalized })
+    }
+    return readTextFile(args.path)
+  }
+  if (name === 'read_file_content') {
+    if (useOwnerR2) {
+      const normalized = await normalizePath(args.path)
+      const extension = normalized.includes('.') ? normalized.split('.').pop().toLowerCase() : ''
+      if (TEXT_EXTENSIONS.has(extension)) {
+        const text = await ownerReadTextFile({ bucket: env.DOCK_BUCKET, rootPrefix, path: normalized })
+        return { ...text, fileType: extension, truncated: false }
+      }
+      const supported = new Set(['pdf', 'docx', 'docm', 'pptx', 'pptm', 'xlsx', 'xlsm'])
+      if (!supported.has(extension)) throw new Error('unsupported-document-file')
+      return ownerReadDocumentFile({ bucket: env.DOCK_BUCKET, rootPrefix, path: normalized, extension })
+    }
+    return readFileContent(args.path, env)
+  }
 
   throw new Error('Unknown tool.')
 }
@@ -462,7 +546,7 @@ async function readRpcMessage(request) {
   }
 }
 
-async function handleRpc(request, message, origin, quota, env) {
+async function handleRpc(request, message, origin, quota, env, auth = { role: 'anonymous' }) {
   const hasId = Object.prototype.hasOwnProperty.call(message, 'id')
   const id = hasId ? message.id : null
   const responseHeaders = quotaHeaders(quota, origin)
@@ -494,7 +578,10 @@ async function handleRpc(request, message, origin, quota, env) {
         protocolVersion: requested || CURRENT_PROTOCOL,
         capabilities: { tools: {} },
         serverInfo: { name: 'Dock Files', version: '1.0.0' },
-        instructions: 'Read-only access to Dock public files. Protected folders are hidden by Dock. No upload or write operations are available.',
+        instructions:
+          auth?.role === 'owner'
+            ? 'Read-only owner access to Dock files, including folder.yaml-protected folders. No upload or write operations are available.'
+            : 'Read-only access to Dock public files. Protected folders are hidden by Dock. No upload or write operations are available.',
       },
     }, 200, responseHeaders)
   }
@@ -505,7 +592,7 @@ async function handleRpc(request, message, origin, quota, env) {
   if (message.method === 'tools/call') {
     if (typeof message.params?.name !== 'string') return rpcError(id, -32602, 'Tool name is required.', undefined, 400, responseHeaders)
     try {
-      const result = await callTool(message.params.name, message.params.arguments || {}, env)
+      const result = await callTool(message.params.name, message.params.arguments || {}, env, auth)
       return jsonResponse({ jsonrpc: '2.0', id, result: resultText(result) }, 200, responseHeaders)
     } catch (error) {
       return jsonResponse({ jsonrpc: '2.0', id, result: resultText(visibleError(error), true) }, 200, responseHeaders)
@@ -526,8 +613,51 @@ function quotaDeniedResponse(message, result, origin) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
-    if (!MCP_PATHS.has(url.pathname)) return new Response('Not found.', { status: 404 })
     if (url.hostname.toLowerCase() !== MCP_HOST) return new Response('Forbidden.', { status: 403 })
+
+    if (PROTECTED_RESOURCE_PATHS.has(url.pathname)) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' } })
+      if (request.method !== 'GET') return new Response('Method not allowed.', { status: 405 })
+      return protectedResourceMetadataResponse()
+    }
+    if (AUTH_SERVER_PATHS.has(url.pathname)) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' } })
+      if (request.method !== 'GET') return new Response('Method not allowed.', { status: 405 })
+      return authorizationServerMetadataResponse()
+    }
+    if (url.pathname === '/mcp/assets/icon.png' && request.method === 'GET') {
+      return serveIconResponse()
+    }
+    if (url.pathname === '/mcp/file' && (request.method === 'GET' || request.method === 'HEAD')) {
+      let ownerAuthenticated = false
+      try {
+        ownerAuthenticated = Boolean(await verifyOwnerSessionCookie(request, env))
+      } catch {
+        return jsonResponse({ error: 'Owner authentication service unavailable.' }, 503)
+      }
+      if (!ownerAuthenticated) {
+        try {
+          const auth = await verifyBearerToken(request, env)
+          const expectedId = String(env?.OWNER_GITHUB_ID ?? '102970970')
+          const expectedLogin = String(env?.OWNER_GITHUB_LOGIN ?? 'BOOMDEE').toLowerCase()
+          ownerAuthenticated = Boolean(
+            auth.valid &&
+            auth.role === 'owner' &&
+            String(auth.githubId || '') === expectedId &&
+            String(auth.githubLogin || '').toLowerCase() === expectedLogin
+          )
+        } catch {
+          return jsonResponse({ error: 'Owner authentication service unavailable.' }, 503)
+        }
+      }
+      if (!ownerAuthenticated) return jsonResponse({ error: 'Owner authentication required.' }, 403)
+      return handleSignedFileDownload(request, env)
+    }
+    if (url.pathname.startsWith('/mcp/oauth/')) {
+      return handleOAuthRequest(request, env)
+    }
+
+    if (!MCP_PATHS.has(url.pathname)) return new Response('Not found.', { status: 404 })
 
     const originCheck = validateOrigin(request)
     if (!originCheck.ok) return jsonResponse({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Origin not allowed.' } }, 403)
@@ -535,6 +665,29 @@ export default {
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders(origin) })
+    }
+
+    // OAuth 2.1 Bearer authentication (clients launch consent page with "在不使用OAuth的情况下继续" and "使用GitHub继续")
+    let auth = { present: false, valid: false, role: 'anonymous' }
+    try {
+      auth = await verifyBearerToken(request, env)
+    } catch {
+      return jsonResponse({ error: 'OAuth authentication service unavailable.' }, 503, corsHeaders(origin))
+    }
+    if (!auth.valid) {
+      return jsonResponse(
+        {
+          error: auth.present ? 'invalid_token' : 'authorization_required',
+          message: auth.present
+            ? 'Access token is invalid or expired.'
+            : 'Authorize via OAuth to choose GitHub owner login or continue without OAuth.',
+        },
+        401,
+        {
+          ...corsHeaders(origin),
+          'WWW-Authenticate': buildWwwAuthenticate(auth.present ? 'invalid_token' : undefined),
+        }
+      )
     }
 
     let message = null
@@ -581,7 +734,7 @@ export default {
     if (accept && (!accept.includes('application/json') || !accept.includes('text/event-stream'))) {
       return jsonResponse({ error: 'Accept must include application/json and text/event-stream.' }, 406, quotaResponseHeaders)
     }
-    return handleRpc(request, message, origin, quota, env)
+    return handleRpc(request, message, origin, quota, env, auth)
   },
 }
 

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/range-shards.test.mjs"
+    "test": "node scripts/patch-pdfjs-sparse-chunks.mjs && node --test tests/range-shards.test.mjs"
   },
   "dependencies": {
     "pdfjs-dist": "5.4.394"

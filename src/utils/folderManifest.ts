@@ -12,10 +12,13 @@ export type FolderManifestEntry = {
   virtualPath: string
 }
 
+export type FolderAccessLevel = 'public' | 'owner'
+
 export type FolderManifest = {
   entries: FolderManifestEntry[]
   physicalPrefixes: string[]
   folderCreatedAt: Map<string, string>
+  access: Map<string, FolderAccessLevel>
   sourceToVirtual: Map<string, string>
   virtualToSource: Map<string, string>
 }
@@ -52,7 +55,14 @@ function isCanonicalUtcTimestamp(value: unknown): value is string {
 }
 
 export function emptyFolderManifest(): FolderManifest {
-  return { entries: [], physicalPrefixes: [], folderCreatedAt: new Map(), sourceToVirtual: new Map(), virtualToSource: new Map() }
+  return {
+    entries: [],
+    physicalPrefixes: [],
+    folderCreatedAt: new Map(),
+    access: new Map(),
+    sourceToVirtual: new Map(),
+    virtualToSource: new Map(),
+  }
 }
 
 export function parseFolderManifest(text: string): FolderManifest {
@@ -65,7 +75,10 @@ export function parseFolderManifest(text: string): FolderManifest {
     throw new FolderManifestError()
   }
 
-  if (!isRecord(document) || Object.keys(document).some(key => !['files', 'physicalPrefixes', 'folderCreatedAt'].includes(key))) {
+  if (
+    !isRecord(document) ||
+    Object.keys(document).some(key => !['files', 'physicalPrefixes', 'folderCreatedAt', 'access'].includes(key))
+  ) {
     throw new FolderManifestError()
   }
   const physicalPrefixesValue = document.physicalPrefixes
@@ -84,6 +97,18 @@ export function parseFolderManifest(text: string): FolderManifest {
   for (const [folderPath, createdAt] of Object.entries(folderCreatedAtValue ?? {})) {
     if (!validateFolderPath(folderPath) || !isCanonicalUtcTimestamp(createdAt)) throw new FolderManifestError()
     manifest.folderCreatedAt.set(folderPath, createdAt)
+  }
+  const accessValue = document.access
+  if (accessValue !== undefined && !isRecord(accessValue)) throw new FolderManifestError()
+  const seenAccessKeys = new Set<string>()
+  for (const [folderPath, level] of Object.entries(accessValue ?? {})) {
+    if (!validateFolderPath(folderPath) || (level !== 'public' && level !== 'owner')) {
+      throw new FolderManifestError()
+    }
+    const normalizedAccessKey = folderPath.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/').toLowerCase()
+    if (seenAccessKeys.has(normalizedAccessKey)) throw new FolderManifestError()
+    seenAccessKeys.add(normalizedAccessKey)
+    manifest.access.set(folderPath, level)
   }
   if (files === undefined) return manifest
   if (!isRecord(files)) throw new FolderManifestError()
@@ -141,4 +166,52 @@ export function isMappedDirectory(manifest: FolderManifest, folderPath: string):
   const path = folderPath.replace(/^\/+|\/+$/g, '')
   if (!path) return false
   return manifest.entries.some(entry => entry.folderPath === path || entry.folderPath.startsWith(`${path}/`))
+}
+
+function normalizeAccessPath(value: string): string {
+  return value.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/').toLowerCase()
+}
+
+/**
+ * Longest-prefix access rule lookup on component boundaries.
+ * Unmatched paths default to `public`.
+ */
+export function getAccessLevelForPath(manifest: FolderManifest, path: string): FolderAccessLevel {
+  const normalized = normalizeAccessPath(path)
+  if (!normalized || manifest.access.size === 0) return 'public'
+
+  let matchedLength = -1
+  let matchedLevel: FolderAccessLevel = 'public'
+  manifest.access.forEach((level, rulePath) => {
+    const normalizedRule = normalizeAccessPath(rulePath)
+    if (!normalizedRule) return
+    if (normalized === normalizedRule || normalized.startsWith(`${normalizedRule}/`)) {
+      if (normalizedRule.length > matchedLength) {
+        matchedLength = normalizedRule.length
+        matchedLevel = level
+      }
+    }
+  })
+  return matchedLevel
+}
+
+/**
+ * Returns the strictest access rule covering either the physical source path
+ * or its mapped virtual path so restricted files cannot be read via raw keys.
+ */
+export function getAccessLevelForSourcePath(manifest: FolderManifest, sourcePath: string): FolderAccessLevel {
+  const direct = getAccessLevelForPath(manifest, sourcePath)
+  if (direct === 'owner') return 'owner'
+  const normalizedSource = sourcePath.replace(/^\/+|\/+$/g, '')
+  const mappedVirtual = manifest.sourceToVirtual.get(normalizedSource)
+  if (mappedVirtual && getAccessLevelForPath(manifest, mappedVirtual) === 'owner') return 'owner'
+  return 'public'
+}
+
+export function isOwnerOnlyPath(manifest: FolderManifest, path: string): boolean {
+  const normalized = path.replace(/^\/+|\/+$/g, '')
+  if (getAccessLevelForSourcePath(manifest, normalized) === 'owner') return true
+  const mappedSource = manifest.virtualToSource.get(normalized)
+  if (mappedSource && getAccessLevelForPath(manifest, mappedSource) === 'owner') return true
+  return false
 }

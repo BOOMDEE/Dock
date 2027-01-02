@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createDockRangeSource, MAX_DOCUMENT_FILE_BYTES, openPdfSession, parseZipDirectory, parseZipEntryTasks, selectOfficeEntries } from '../range-shards.mjs'
+import { createDockRangeSource, MAX_DOCUMENT_FILE_BYTES, MAX_PDF_RANGE_BYTES, openPdfSession, parseZipDirectory, parseZipEntryTasks, selectOfficeEntries } from '../range-shards.mjs'
 
 const etag = '"dock-test-etag"'
 
@@ -137,6 +137,15 @@ test('PDF.js extracts pages through bounded Range requests instead of downloadin
   } finally {
     await session.close()
   }
+})
+
+test('Range source accepts a contiguous read larger than 8 MiB within the explicit PDF cap', async () => {
+  const bytes = new Uint8Array(10 * 1024 * 1024).fill(0x41)
+  const requests = []
+  const source = createDockRangeSource({ path: 'reports/large-range.pdf', size: bytes.length, etag, fetchImpl: rangeFetch(bytes, requests) })
+  const result = await source.readRange(0, bytes.length, MAX_PDF_RANGE_BYTES)
+  assert.equal(result.byteLength, bytes.length)
+  assert.deepEqual(requests, [{ start: 0, end: bytes.length }])
 })
 
 test('PDF range-limit rejection does not race RangeReader registration or hang', async () => {

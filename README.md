@@ -29,7 +29,7 @@ Set these variables in the deployment's **server-side** environment or in a loca
 | `R2_REGION` | No | Defaults to `auto`, as required by Cloudflare R2. |
 | `R2_ROOT_PREFIX` | No | Optional path boundary, such as `shared/photos`; listing and downloads stay inside this prefix. |
 
-There is no browser password. All files inside the configured root prefix are publicly listable and downloadable, so do not point Dock at private material. Keep all access keys on the server and never use a `NEXT_PUBLIC_` prefix. Do not put real values in source files, `README.md`, `.env.example`, screenshots, or commits. `.gitignore` excludes local `.env*` files while allowing the empty `.env.example` template.
+Files inside the configured root prefix are public by default unless restricted by `access: owner` rules in `folder.yaml` (see [folder manifest guide](docs/folder-manifest.md)) or legacy `.password` files. Owner-only paths require a verified GitHub owner session (`DOCK_SESSION_SECRET`). Keep all access keys and session secrets on the server and never use a `NEXT_PUBLIC_` prefix. Do not put real values in source files, `README.md`, `.env.example`, screenshots, or commits. `.gitignore` excludes local `.env*` files while allowing the empty `.env.example` template.
 
 Dock does not enumerate buckets or expose its S3 credentials to the browser. Listing results are cached briefly at the edge; files are streamed through the download endpoint.
 
@@ -86,7 +86,7 @@ pnpm dev
 | `R2_REGION` | 否 | 默认值为 Cloudflare R2 所需的 `auto`。 |
 | `R2_ROOT_PREFIX` | 否 | 可选的路径边界，例如 `shared/photos`；列表和下载均限制在此目录内。 |
 
-无需设置浏览器密码。配置根目录下的文件均可被公开列出和下载，因此不要将 Dock 指向私密资料。所有访问密钥必须保留在服务端，绝不能使用 `NEXT_PUBLIC_` 前缀。不要将真实配置写入源码、`README.md`、`.env.example`、截图或 Git 提交。`.gitignore` 会忽略本地 `.env*` 文件，但保留空值模板 `.env.example`。
+配置根目录下的文件默认公开；如需保护指定目录或文件，可通过根目录 `folder.yaml` 的 `access: owner` 规则（见[文件夹映射说明](docs/folder-manifest.md)）或旧版 `.password` 限制为仅所有者（GitHub `BOOMDEE` 会话，需配置 `DOCK_SESSION_SECRET`）可访问。所有访问密钥与会话密钥必须保留在服务端，绝不能使用 `NEXT_PUBLIC_` 前缀。不要将真实配置写入源码、`README.md`、`.env.example`、截图或 Git 提交。`.gitignore` 会忽略本地 `.env*` 文件，但保留空值模板 `.env.example`。
 
 Dock 不会列出存储桶，也不会把 S3 凭据发送到浏览器。目录结果会在边缘短暂缓存；文件由下载接口流式传输。
 
@@ -115,4 +115,4 @@ pnpm build
 
 ## Dock MCP
 
-Dock 另提供公开只读 MCP 接口：`https://dock.boomdee.dpdns.org/mcp`，无需鉴权。按 IP 限流和每日配额见[使用文档](https://docs.mcp.dock.boomdee.dpdns.org/)；Worker 源码与部署说明见 [`mcp/`](mcp/README.md)。
+Dock 另提供只读 MCP 接口：`https://dock.boomdee.dpdns.org/mcp`，支持 OAuth 2.1（授权页提供「在不使用OAuth的情况下继续」与「使用GitHub继续」）。配合 `folder.yaml` 的 `access: owner` 规则，可仅允许所有者（GitHub `BOOMDEE`）通过网页登录或 OAuth 授权后的 MCP 读取受保护目录。按 IP 限流和每日配额见[使用文档](https://docs.mcp.dock.boomdee.dpdns.org/)；Worker 源码与部署说明见 [`mcp/`](mcp/README.md)。

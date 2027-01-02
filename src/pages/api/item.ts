@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { cleanPath, headObjectForPath, itemForFile } from '../../utils/r2Compat'
-import { authorizeR2Path, getR2RequestToken, setR2AuthCacheHeaders } from '../../utils/r2Auth'
+import { authErrorBody, authorizeR2Path, getR2RequestToken, setR2AuthCacheHeaders } from '../../utils/r2Auth'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
@@ -11,9 +11,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!id) return res.status(404).json({ error: 'Not found.' })
 
   const token = getR2RequestToken(req)
-  const authorization = await authorizeR2Path(id, token)
-  setR2AuthCacheHeaders(res, authorization.protected, token)
-  if (!authorization.allowed) return res.status(404).json({ error: 'Not found.' })
+  const authorization = await authorizeR2Path(id, token, { req })
+  setR2AuthCacheHeaders(res, authorization.protected, token, req)
+  if (!authorization.allowed) {
+    return res.status(authorization.authRequired === 'github_owner' ? 401 : 404).json(authErrorBody(authorization))
+  }
 
   try {
     const { config, key, object, displayPath } = await headObjectForPath(id)

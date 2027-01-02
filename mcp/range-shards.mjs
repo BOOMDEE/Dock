@@ -5,6 +5,7 @@ export const MAX_DOCUMENT_FILE_BYTES = 500 * 1024 * 1024
 export const MAX_DOCUMENT_EXPANDED_BYTES = 500 * 1024 * 1024
 export const MAX_DOCUMENT_TEXT_BYTES = 128 * 1024
 export const MAX_PDF_RANGE_REQUESTS = 4096
+export const MAX_PDF_RANGE_BYTES = 32 * 1024 * 1024
 export const MAX_ZIP_ENTRIES = 2000
 export const MAX_ZIP_DIRECTORY_BYTES = 8 * 1024 * 1024
 export const MAX_SHARD_BODY_BYTES = 4 * 1024 * 1024
@@ -194,11 +195,13 @@ export async function openPdfSession(source, { fetchImpl = fetch, maxRequests = 
     requestDataRange(begin, end) {
       if (state !== 'active') return
       requestCount += 1
-      if (requestCount > maxRequests || end - begin > 8 * 1024 * 1024) {
-        fail(new Error('document-range-limit'))
+      const rangeBytes = end - begin
+      if (requestCount > maxRequests || rangeBytes > MAX_PDF_RANGE_BYTES) {
+        const reason = requestCount > maxRequests ? 'request-count' : 'range-size'
+        fail(new Error('document-range-limit', { cause: { reason, requestCount, rangeBytes, begin, end, maxRequests } }))
         return
       }
-      const promise = source.readRange(begin, end, 8 * 1024 * 1024, { signal: controller.signal })
+      const promise = source.readRange(begin, end, MAX_PDF_RANGE_BYTES, { signal: controller.signal })
         .then(bytes => {
           if (state === 'active') this.onDataRange(begin, bytes)
         })

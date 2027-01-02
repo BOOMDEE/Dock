@@ -1,12 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { deflateRawSync } from 'node:zlib'
+import { createHmac } from 'node:crypto'
 import mcpWorker from '../worker.mjs'
 import { parseShardPayload } from '../range-shards.mjs'
 import { verifyShardRequest } from '../shard-auth.mjs'
+import { signOwnerSessionCookie, OWNER_SESSION_COOKIE_NAME } from '../oauth.mjs'
+import { signFileDownloadToken } from '../r2-owner.mjs'
 
 const shardSecret = 'dock-shard-test-secret-with-more-than-32-bytes'
 const etag = '"dock-test-etag"'
+const testBearerToken = 'dock-test-anonymous-token-0123456789abcdef'
+const fileSessionSecret = 'dock-file-session-test-secret-over-32-bytes-long'
 
 function crc32(bytes) {
   let crc = 0xffffffff
@@ -116,9 +121,19 @@ function makeEnv({ allowed = true, reason = 'ip-daily' } = {}) {
         : { allowed: false, reason, retryAfter: 3600, rateRemaining: 0, ipUnitsRemaining: 0 }), { status: 200 })
     },
   }
+  const authStub = {
+    async fetch(url, init) {
+      const payload = JSON.parse(init.body)
+      if (new URL(String(url)).pathname === '/token/verify' && payload.tokenHash) {
+        return new Response(JSON.stringify({ valid: payload.tokenHash === testTokenHash, role: 'anonymous', scope: 'dock:public' }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ valid: false }), { status: 404 })
+    },
+  }
   return {
     env: {
       MCP_QUOTA: { idFromName: () => 'global', get: () => quotaStub },
+      MCP_AUTH: { idFromName: () => 'auth', get: () => authStub },
       WORKERS_SUBDOMAIN: 'boomdee',
       SHARD_HMAC_SECRET: shardSecret,
     },
@@ -127,10 +142,21 @@ function makeEnv({ allowed = true, reason = 'ip-daily' } = {}) {
   }
 }
 
+let testTokenHash = ''
+test.before(async () => {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(testBearerToken))
+  testTokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+})
+
 function rpcRequest(message, headers = {}) {
   return new Request('https://dock.boomdee.dpdns.org/mcp', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      Authorization: `Bearer ${testBearerToken}`,
+      ...headers,
+    },
     body: JSON.stringify(message),
   })
 }
@@ -388,7 +414,104 @@ test('unapproved browser origins are rejected', async () => {
   assert.equal(consumed(), 0)
 })
 
+test('missing or invalid bearer token returns HTTP 401 with OAuth resource metadata', async () => {
+  const { env } = makeEnv()
+  const missing = await mcpWorker.fetch(
+    new Request('https://dock.boomdee.dpdns.org/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+    }),
+    env
+  )
+  assert.equal(missing.status, 401)
+  assert.match(missing.headers.get('WWW-Authenticate') || '', /oauth-protected-resource\/mcp/)
+
+  const invalid = await mcpWorker.fetch(
+    rpcRequest({ jsonrpc: '2.0', id: 1, method: 'ping' }, { Authorization: 'Bearer invalid-token' }),
+    env
+  )
+  assert.equal(invalid.status, 401)
+  assert.match(invalid.headers.get('WWW-Authenticate') || '', /error="invalid_token"/)
+})
+
 test('quota backend failure fails closed with HTTP 503', async () => {
-  const response = await mcpWorker.fetch(rpcRequest({ jsonrpc: '2.0', id: 8, method: 'ping' }), {})
+  const { env } = makeEnv()
+  delete env.MCP_QUOTA
+  const response = await mcpWorker.fetch(rpcRequest({ jsonrpc: '2.0', id: 8, method: 'ping' }), env)
   assert.equal(response.status, 503)
+})
+
+test('signed owner file links require owner bearer or owner session cookie', async () => {
+  const ownerBearer = 'dock-test-owner-token-0123456789abcdef'
+  const publicBearer = 'dock-test-public-token-0123456789abcdef'
+  const tokenHashes = new Map()
+  async function hashToken(value) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+  }
+  tokenHashes.set(await hashToken(ownerBearer), {
+    valid: true, role: 'owner', scope: 'dock:owner dock:public', githubId: '102970970', githubLogin: 'BOOMDEE',
+  })
+  tokenHashes.set(await hashToken(publicBearer), { valid: true, role: 'anonymous', scope: 'dock:public' })
+  const content = new TextEncoder().encode('owner-only bytes')
+  const rootPrefix = 'test-root/'
+  const fileKey = `${rootPrefix}private/secret.txt`
+  const bucket = {
+    async get(key) {
+      if (key === `${rootPrefix}folder.yaml`) return null
+      if (key !== fileKey) return null
+      return { key, size: content.length, body: new Response(content).body, httpEtag: '"file-etag"', arrayBuffer: async () => content.slice().buffer }
+    },
+    async head(key) {
+      if (key !== fileKey) return null
+      return { key, size: content.length, httpEtag: '"file-etag"' }
+    },
+    async list() { return { objects: [], delimitedPrefixes: [], truncated: false } },
+  }
+  const env = {
+    DOCK_BUCKET: bucket,
+    DOCK_ROOT_PREFIX: rootPrefix,
+    DOCK_SESSION_SECRET: fileSessionSecret,
+    OWNER_GITHUB_ID: '102970970',
+    OWNER_GITHUB_LOGIN: 'BOOMDEE',
+    MCP_AUTH: {
+      idFromName: () => 'auth',
+      get: () => ({
+        async fetch(_url, init) {
+          const body = JSON.parse(init.body)
+          return new Response(JSON.stringify(tokenHashes.get(body.tokenHash) || { valid: false }), { status: 200 })
+        },
+      }),
+    },
+  }
+  const signedToken = await signFileDownloadToken('private/secret.txt', env)
+  const fileUrl = `https://dock.boomdee.dpdns.org/mcp/file?token=${encodeURIComponent(signedToken)}`
+  async function fetchFile(headers = {}, currentEnv = env) {
+    return mcpWorker.fetch(new Request(fileUrl, { headers }), currentEnv)
+  }
+  assert.equal((await fetchFile()).status, 403, 'a valid signed URL alone must not authorize access')
+  const bearerResponse = await fetchFile({ Authorization: `Bearer ${ownerBearer}` })
+  assert.equal(bearerResponse.status, 200)
+  assert.equal(await bearerResponse.text(), 'owner-only bytes')
+
+  const ownerCookieHeader = await signOwnerSessionCookie({ id: '102970970', login: 'BOOMDEE' }, env)
+  const ownerCookie = ownerCookieHeader.split(';')[0]
+  const cookieResponse = await fetchFile({ Cookie: ownerCookie })
+  assert.equal(cookieResponse.status, 200)
+  assert.equal(await cookieResponse.text(), 'owner-only bytes')
+
+  assert.equal((await fetchFile({ Authorization: `Bearer ${publicBearer}` })).status, 403, 'public-scope bearer is not an owner credential')
+  const wrongUserCookie = (await signOwnerSessionCookie({ id: '123456789', login: 'BOOMDEE' }, env)).split(';')[0]
+  assert.equal((await fetchFile({ Cookie: wrongUserCookie })).status, 403)
+
+  const now = Math.floor(Date.now() / 1000)
+  const expiredPayload = Buffer.from(JSON.stringify({ sub: '102970970', login: 'BOOMDEE', role: 'owner', iat: now - 120, exp: now - 1 })).toString('base64url')
+  const expiredSignature = createHmac('sha256', fileSessionSecret).update(expiredPayload, 'utf8').digest('base64url')
+  assert.equal((await fetchFile({ Cookie: `${OWNER_SESSION_COOKIE_NAME}=${expiredPayload}.${expiredSignature}` })).status, 403)
+
+  const missingAuthServiceEnv = { ...env }
+  delete missingAuthServiceEnv.MCP_AUTH
+  const unavailable = await fetchFile({ Authorization: `Bearer ${ownerBearer}` }, missingAuthServiceEnv)
+  assert.equal(unavailable.status, 503, 'missing OAuth auth service must fail closed for Bearer authentication')
 })

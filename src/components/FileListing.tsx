@@ -177,7 +177,14 @@ const FileListing: FC<{
 
     return (
       <PreviewContainer>
-        {error.status === 401 ? <Auth redirect={path} /> : <FourOhFour errorMsg={JSON.stringify(error.message)} />}
+        {error.status === 401 ? (
+          <Auth
+            redirect={path}
+            mode={error.message?.authRequired === 'github_owner' ? 'github_owner' : 'password'}
+          />
+        ) : (
+          <FourOhFour errorMsg={JSON.stringify(error.message)} />
+        )}
       </PreviewContainer>
     )
   }
