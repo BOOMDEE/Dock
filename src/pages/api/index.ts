@@ -12,11 +12,14 @@ import {
 } from '../../utils/r2Compat'
 import { isMappedDirectory, mappedChildren } from '../../utils/folderManifest'
 import {
+  authErrorBody,
   authorizeR2Path,
   getR2RequestToken,
   isVisibleWithinAuthorizedRoute,
   setR2AuthCacheHeaders,
 } from '../../utils/r2Auth'
+import { isOwnerAuthenticated } from '../../utils/ownerSession'
+import { isOwnerOnlyPath } from '../../utils/folderManifest'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed.' })
@@ -26,12 +29,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const path = cleanPath(req.query.path ?? '')
   const token = getR2RequestToken(req)
-  const authorization = await authorizeR2Path(path, token)
-  setR2AuthCacheHeaders(res, authorization.protected, token)
+  const isOwner = isOwnerAuthenticated(req)
+  const authorization = await authorizeR2Path(path, token, { req, isOwner })
+  setR2AuthCacheHeaders(res, authorization.protected, token, req)
   if (!authorization.allowed) {
-    return res
-      .status(authorization.status ?? 404)
-      .json({ error: authorization.status === 401 ? 'Password required.' : 'Object not found.' })
+    return res.status(authorization.status ?? 404).json(authErrorBody(authorization))
   }
 
   try {
@@ -60,7 +62,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!object.Key || !object.Key.startsWith(config.rootPrefix)) continue
       const relativeObjectPath = object.Key.slice(config.rootPrefix.length)
       if (relativeObjectPath === 'folder.yaml' || manifest.sourceToVirtual.has(relativeObjectPath)) continue
-      if (!isVisibleWithinAuthorizedRoute(relativeObjectPath, path)) continue
+      if (!isVisibleWithinAuthorizedRoute(relativeObjectPath, path, { manifest, isOwner })) continue
       const relative = object.Key.slice(prefix.length)
       if (!relative) continue
       const slash = relative.indexOf('/')
@@ -68,20 +70,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const file = itemForFile(object.Key, config.rootPrefix, object.Size ?? 0, object.LastModified, relativeObjectPath)
         files.set(file.id, file)
       } else {
-        folders.add(relative.slice(0, slash))
+        const folderName = relative.slice(0, slash)
+        const childFolderPath = path ? `${path}/${folderName}` : folderName
+        if (isOwner || !isOwnerOnlyPath(manifest, childFolderPath)) {
+          folders.add(folderName)
+        }
       }
     }
 
     if (!next) {
       for (const name of virtualChildren.folders) {
-        if (isVisibleWithinAuthorizedRoute(path ? `${path}/${name}` : name, path)) folders.add(name)
+        const childFolderPath = path ? `${path}/${name}` : name
+        if (isVisibleWithinAuthorizedRoute(childFolderPath, path, { manifest, isOwner })) folders.add(name)
       }
     }
 
     if (!next) {
       const mappedFiles = await Promise.all(
         virtualChildren.files.map(async entry => {
-          if (!isVisibleWithinAuthorizedRoute(entry.virtualPath, path)) return null
+          if (!isVisibleWithinAuthorizedRoute(entry.virtualPath, path, { manifest, isOwner })) return null
           try {
             const { key, config: mappedConfig, object } = await headManifestSource(entry.fileName, manifest, config)
             return itemForFile(
@@ -117,7 +124,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     for (let index = 0; index < folderNames.length; index += 8) {
       const batch = await Promise.all(folderNames.slice(index, index + 8).map(async name => {
         const folderPath = path ? `${path}/${name}` : name
-        const metadata = await folderMetadataForPath(folderPath, manifest, config)
+        const metadata = await folderMetadataForPath(folderPath, manifest, config, { includeOwnerOnly: isOwner })
         return {
           id: folderPath,
           name,

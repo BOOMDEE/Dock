@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import {
+  getAccessLevelForPath,
+  getAccessLevelForSourcePath,
   isMappedDirectory,
+  isOwnerOnlyPath,
   mappedChildren,
   parseFolderManifest,
   sourceForVirtualPath,
@@ -73,5 +76,31 @@ assert.throws(() => parseFolderManifest('files:\n  "file.pdf": [aaa]'))
 assert.throws(() => parseFolderManifest('files:\n  "same.pdf": aaa\n  "same.pdf": bbb'))
 assert.throws(() => parseFolderManifest('files:\n  "八下电子教材/file.pdf": aaa'))
 assert.throws(() => parseFolderManifest('physicalPrefixes:\n  - ../private'))
+
+const accessManifest = parseFolderManifest(`
+physicalPrefixes:
+  - 八下电子教材
+access:
+  "八上电子教材/学校资料": owner
+  "八上电子教材/学校资料/公开示例.pdf": public
+  "八下电子教材/private.pdf": owner
+files:
+  "八下电子教材/private.pdf": 八下/私有映射
+`)
+assert.equal(getAccessLevelForPath(accessManifest, ''), 'public')
+assert.equal(getAccessLevelForPath(accessManifest, '八上电子教材'), 'public')
+assert.equal(getAccessLevelForPath(accessManifest, '八上电子教材/学校资料'), 'owner')
+assert.equal(getAccessLevelForPath(accessManifest, '八上电子教材/学校资料/八上历史/第一单元.pdf'), 'owner')
+assert.equal(getAccessLevelForPath(accessManifest, '八上电子教材/学校资料/公开示例.pdf'), 'public')
+assert.equal(getAccessLevelForPath(accessManifest, '八上电子教材/学校资料备份/a.pdf'), 'public')
+assert.equal(getAccessLevelForPath(accessManifest, '八上电子教材/学校资料'.toUpperCase()), 'owner')
+assert.equal(isOwnerOnlyPath(accessManifest, '八上电子教材/学校资料/a.pdf'), true)
+assert.equal(isOwnerOnlyPath(accessManifest, '八下/私有映射/private.pdf'), true)
+assert.equal(getAccessLevelForSourcePath(accessManifest, '八下电子教材/private.pdf'), 'owner')
+
+assert.throws(() => parseFolderManifest('access:\n  "../bad": owner'))
+assert.throws(() => parseFolderManifest('access:\n  "docs": admin'))
+assert.throws(() => parseFolderManifest('access:\n  "docs": [owner]'))
+assert.throws(() => parseFolderManifest('access:\n  "docs": owner\n  "Docs": public'))
 
 console.log('folder manifest tests passed')

@@ -29,6 +29,8 @@ const objects = new Map([
   ['shared/英语（人教PEP）.pdf', Buffer.from('英语教材 PDF 内容', 'utf8')],
   ['shared/语文.pdf', Buffer.from('语文教材 PDF 内容', 'utf8')],
   ['shared/道德与法治.pdf', Buffer.from('道德与法治教材 PDF 内容', 'utf8')],
+  ['shared/八上电子教材/学校资料/八上历史/私有提纲.pdf', Buffer.from('private history outline PDF', 'utf8')],
+  ['shared/八上电子教材/学校资料/公开示例.pdf', Buffer.from('public override sample PDF', 'utf8')],
   [
     'shared/folder.yaml',
     Buffer.from(
@@ -37,6 +39,9 @@ const objects = new Map([
         '  - 八下电子教材',
         'folderCreatedAt:',
         '  aaa: "2026-01-15T12:00:00.000Z"',
+        'access:',
+        '  "八上电子教材/学校资料": owner',
+        '  "八上电子教材/学校资料/公开示例.pdf": public',
         'files:',
         '  "xxx.pdf": aaa',
         '  "八下电子教材/历史_统编版_八年级下册.pdf": 八下电子教材',

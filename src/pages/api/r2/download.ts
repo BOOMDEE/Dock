@@ -3,7 +3,7 @@ import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import { getR2ServerConfig } from '../../../utils/r2Server'
 import { getObjectForPath, isNotFoundError } from '../../../utils/r2Compat'
-import { authorizeR2Path, getR2RequestToken, setR2AuthCacheHeaders } from '../../../utils/r2Auth'
+import { authErrorBody, authorizeR2Path, getR2RequestToken, setR2AuthCacheHeaders } from '../../../utils/r2Auth'
 
 export const config = { api: { responseLimit: false } }
 
@@ -37,11 +37,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const token = getR2RequestToken(req)
-  const authorization = await authorizeR2Path(relativePath, token)
-  setR2AuthCacheHeaders(res, authorization.protected, token)
+  const authorization = await authorizeR2Path(relativePath, token, { req })
+  setR2AuthCacheHeaders(res, authorization.protected, token, req)
   res.setHeader('X-Content-Type-Options', 'nosniff')
   if (!authorization.allowed) {
-    return res.status(authorization.status ?? 404).json({ error: authorization.status === 401 ? 'Password required.' : 'Object not found.' })
+    return res.status(authorization.status ?? 404).json(authErrorBody(authorization))
   }
 
   try {

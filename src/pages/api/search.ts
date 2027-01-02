@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { listAllObjectsFully, itemForFile, getVirtualPathForSource, loadFolderManifest, headManifestSource } from '../../utils/r2Compat'
 import { authorizeR2Path, isVisibleToSearch, setR2AuthCacheHeaders } from '../../utils/r2Auth'
 import { getConfiguredProtectedRoutes } from '../../utils/protectedRouteHandler'
+import { isOwnerAuthenticated } from '../../utils/ownerSession'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST') {
@@ -12,7 +13,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const bodyTokens = req.method === 'POST' ? req.body?.protectedTokens : undefined
   const hasTokenPayload =
     typeof tokenHeader === 'string' || (bodyTokens !== null && typeof bodyTokens === 'object' && !Array.isArray(bodyTokens))
-  setR2AuthCacheHeaders(res, hasTokenPayload, null)
+  const isOwner = isOwnerAuthenticated(req)
+  setR2AuthCacheHeaders(res, hasTokenPayload || isOwner, null, req)
   const bodyQuery = req.method === 'POST' ? req.body?.q : undefined
   const query = typeof bodyQuery === 'string' ? bodyQuery : req.query.q
   const q = typeof query === 'string' ? query.toLowerCase().slice(0, 200) : ''
@@ -37,7 +39,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     for (const route of getConfiguredProtectedRoutes()) {
       const token = suppliedTokens[route]
       if (!token) continue
-      const authorization = await authorizeR2Path(route, token)
+      const authorization = await authorizeR2Path(route, token, { req, isOwner })
       if (authorization.allowed) authorizedRoutes.push(route)
     }
 
@@ -50,7 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const physicalPath = object.Key.slice(config.rootPrefix.length)
       if (manifest.virtualToSource.has(physicalPath)) continue
       const relative = getVirtualPathForSource(manifest, physicalPath)
-      if (!relative || !isVisibleToSearch(relative, authorizedRoutes) || !relative.toLowerCase().includes(q)) continue
+      if (!relative || !isVisibleToSearch(relative, authorizedRoutes, { manifest, isOwner }) || !relative.toLowerCase().includes(q)) continue
       const file = itemForFile(object.Key, config.rootPrefix, object.Size ?? 0, object.LastModified, relative)
       const parent = relative.includes('/') ? relative.slice(0, relative.lastIndexOf('/')) : ''
       results.set(relative, {
@@ -62,7 +64,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     for (const entry of manifest.entries) {
       const relative = entry.virtualPath
-      if (results.has(relative) || !isVisibleToSearch(relative, authorizedRoutes) || !relative.toLowerCase().includes(q)) continue
+      if (results.has(relative) || !isVisibleToSearch(relative, authorizedRoutes, { manifest, isOwner }) || !relative.toLowerCase().includes(q)) continue
       try {
         const { key, object } = await headManifestSource(entry.fileName, manifest, config)
         const parent = relative.includes('/') ? relative.slice(0, relative.lastIndexOf('/')) : ''

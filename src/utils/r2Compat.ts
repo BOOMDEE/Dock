@@ -2,6 +2,7 @@ import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command } from '@aws-
 import { getR2ServerConfig, makeScopedPrefix, normalizeRelativePrefix, type R2ServerConfig } from './r2Server'
 import {
   emptyFolderManifest,
+  isOwnerOnlyPath,
   MAX_FOLDER_MANIFEST_BYTES,
   parseFolderManifest,
   sourceForVirtualPath,
@@ -146,7 +147,13 @@ export async function listAllObjectsFully(path: string, config: R2ServerConfig =
   return { ...first, objects, next: undefined }
 }
 
-export async function folderMetadataForPath(folderPath: string, manifest: FolderManifest, config: R2ServerConfig) {
+export async function folderMetadataForPath(
+  folderPath: string,
+  manifest: FolderManifest,
+  config: R2ServerConfig,
+  options?: { includeOwnerOnly?: boolean }
+) {
+  const includeOwnerOnly = options?.includeOwnerOnly ?? false
   const path = cleanPath(folderPath)
   const virtualPrefix = `${path}/`
   const listing = await listAllObjectsFully(path, config)
@@ -173,7 +180,15 @@ export async function folderMetadataForPath(folderPath: string, manifest: Folder
     }
     const sourcePath = object.Key.slice(config.rootPrefix.length)
     if (sourcePath === 'folder.yaml' || manifest.sourceToVirtual.has(sourcePath)) continue
-    children.add(relativePath.split('/')[0])
+    const firstSegment = relativePath.split('/')[0]
+    const immediateChildPath = path ? `${path}/${firstSegment}` : firstSegment
+    if (
+      !includeOwnerOnly &&
+      (isOwnerOnlyPath(manifest, sourcePath) || (relativePath.includes('/') && isOwnerOnlyPath(manifest, immediateChildPath)))
+    ) {
+      continue
+    }
+    children.add(firstSegment)
     if (object.Key.endsWith('/')) addModified(object.LastModified, true)
     else {
       size += object.Size ?? 0
@@ -181,7 +196,19 @@ export async function folderMetadataForPath(folderPath: string, manifest: Folder
     }
   }
 
-  const mappedEntries = manifest.entries.filter(entry => entry.virtualPath.startsWith(virtualPrefix))
+  const mappedEntries = manifest.entries.filter(
+    entry => {
+      if (!entry.virtualPath.startsWith(virtualPrefix)) return false
+      if (includeOwnerOnly) return true
+      const relativePath = entry.virtualPath.slice(virtualPrefix.length)
+      const firstSegment = relativePath.split('/')[0]
+      const immediateChildPath = path ? `${path}/${firstSegment}` : firstSegment
+      return (
+        !isOwnerOnlyPath(manifest, entry.virtualPath) &&
+        !(relativePath.includes('/') && isOwnerOnlyPath(manifest, immediateChildPath))
+      )
+    }
+  )
   for (let index = 0; index < mappedEntries.length; index += 8) {
     const batch = await Promise.all(
       mappedEntries.slice(index, index + 8).map(async entry => {

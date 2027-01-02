@@ -3,7 +3,14 @@ import { ListObjectsV2Command } from '@aws-sdk/client-s3'
 import { getR2ServerConfig, makeScopedPrefix, normalizeRelativePrefix } from '../../../utils/r2Server'
 import { headPhysicalObjectForPath, isNotFoundError, loadFolderManifest } from '../../../utils/r2Compat'
 import { mappedChildren } from '../../../utils/folderManifest'
-import { authorizeR2Path, getR2RequestToken, isVisibleWithinAuthorizedRoute, setR2AuthCacheHeaders } from '../../../utils/r2Auth'
+import {
+  authErrorBody,
+  authorizeR2Path,
+  getR2RequestToken,
+  isVisibleWithinAuthorizedRoute,
+  setR2AuthCacheHeaders,
+} from '../../../utils/r2Auth'
+import { isOwnerAuthenticated } from '../../../utils/ownerSession'
 
 type DirectoryFile = {
   type: 'file'
@@ -35,10 +42,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const token = getR2RequestToken(req)
-  const authorization = await authorizeR2Path(relativePrefix, token)
-  setR2AuthCacheHeaders(res, authorization.protected, token)
+  const isOwner = isOwnerAuthenticated(req)
+  const authorization = await authorizeR2Path(relativePrefix, token, { req, isOwner })
+  setR2AuthCacheHeaders(res, authorization.protected, token, req)
   if (!authorization.allowed) {
-    return res.status(authorization.status ?? 404).json({ error: authorization.status === 401 ? 'Password required.' : 'Object not found.' })
+    return res.status(authorization.status ?? 404).json(authErrorBody(authorization))
   }
 
   const rawCursor = req.query.cursor
@@ -69,14 +77,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!fullPrefix.startsWith(config.rootPrefix) || fullPrefix === prefix) continue
       const relativePath = fullPrefix.slice(config.rootPrefix.length)
       const name = relativePath.slice(relativePrefix.length).replace(/\/+$/, '')
-      if (name.length > 0 && isVisibleWithinAuthorizedRoute(relativePath, relativePrefix)) {
+      if (name.length > 0 && isVisibleWithinAuthorizedRoute(relativePath, relativePrefix, { manifest, isOwner })) {
         folders.set(name, { type: 'folder', name, prefix: relativePath })
       }
     }
     if (!rawCursor) {
       for (const name of virtualChildren.folders) {
         const logicalPath = folderPath ? `${folderPath}/${name}` : name
-        if (isVisibleWithinAuthorizedRoute(logicalPath, relativePrefix)) {
+        if (isVisibleWithinAuthorizedRoute(logicalPath, relativePrefix, { manifest, isOwner })) {
           folders.set(name, { type: 'folder', name, prefix: logicalPath })
         }
       }
@@ -101,7 +109,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           item.name.length > 0 &&
           item.relativePath !== 'folder.yaml' &&
           !manifest.sourceToVirtual.has(item.relativePath) &&
-          isVisibleWithinAuthorizedRoute(item.relativePath, relativePrefix)
+          isVisibleWithinAuthorizedRoute(item.relativePath, relativePrefix, { manifest, isOwner })
       )
       .map(({ relativePath: _relativePath, ...item }) => item)
     const filesByName = new Map<string, DirectoryFile>()
@@ -110,7 +118,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!rawCursor) {
       const mappedFiles = await Promise.all(
         virtualChildren.files.map(async entry => {
-          if (!isVisibleWithinAuthorizedRoute(entry.virtualPath, relativePrefix)) return null
+          if (!isVisibleWithinAuthorizedRoute(entry.virtualPath, relativePrefix, { manifest, isOwner })) return null
           try {
             const { key, object } = await headPhysicalObjectForPath(entry.fileName, config)
             return {

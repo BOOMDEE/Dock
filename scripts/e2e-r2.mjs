@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -47,7 +48,19 @@ const env = {
   R2_BUCKET: 'dock-test',
   R2_REGION: 'auto',
   R2_ROOT_PREFIX: 'shared',
+  DOCK_SESSION_SECRET: 'e2e-local-test-session-secret-32-bytes',
+  OWNER_GITHUB_ID: '102970970',
+  OWNER_GITHUB_LOGIN: 'BOOMDEE',
 }
+const signSession = payload => {
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
+  const sigB64 = createHmac('sha256', env.DOCK_SESSION_SECRET).update(payloadB64, 'utf8').digest('base64url')
+  return `dock_owner_session=${payloadB64}.${sigB64}`
+}
+const nowSeconds = Math.floor(Date.now() / 1000)
+const ownerCookie = signSession({ sub: '102970970', login: 'BOOMDEE', role: 'owner', iat: nowSeconds - 5, exp: nowSeconds + 3600 })
+const wrongOwnerCookie = signSession({ sub: '999999', login: 'other-user', role: 'owner', iat: nowSeconds - 5, exp: nowSeconds + 3600 })
+const expiredOwnerCookie = signSession({ sub: '102970970', login: 'BOOMDEE', role: 'owner', iat: nowSeconds - 7200, exp: nowSeconds - 60 })
 const mock = spawn(process.execPath, ['scripts/mock-r2.mjs', cert, key, String(mockPort)], {
   env,
   stdio: ['ignore', 'pipe', 'inherit'],
@@ -284,6 +297,102 @@ try {
   check(x.r.status === 400, 'invalid prefix is rejected')
   r = await get('/api/', { method: 'POST' })
   check(r.status === 405, 'unsupported method is rejected')
+  // Owner-only folder.yaml access control checks
+  const schoolFolder = '八上电子教材/学校资料'
+  const privatePdf = '八上电子教材/学校资料/八上历史/私有提纲.pdf'
+  const publicOverridePdf = '八上电子教材/学校资料/公开示例.pdf'
+  check(
+    !upperListing.body.folder.value.some(item => item.name === '学校资料') &&
+      upperFolder?.folder?.childCount === 9,
+    'anonymous parent listing and aggregate metadata hide owner-only folder even with a public override child'
+  )
+  x = await json(`/api/r2?prefix=${encodeURIComponent('八上电子教材')}`)
+  check(
+    x.r.status === 200 && !x.body.items.some(item => item.name === '学校资料'),
+    'anonymous /api/r2 hides owner-only folder'
+  )
+  x = await json('/api/search/?q=%E7%A7%81%E6%9C%89%E6%8F%90%E7%BA%B2')
+  check(x.r.status === 200 && x.body.length === 0, 'anonymous GET search hides owner-only file')
+  x = await json('/api/search/', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ q: '私有提纲', protectedTokens: {} }),
+  })
+  check(x.r.status === 200 && x.body.length === 0, 'anonymous POST search hides owner-only file')
+  for (const endpoint of [
+    `/api/?path=${encodeURIComponent('/' + schoolFolder)}`,
+    `/api/?path=${encodeURIComponent('/' + privatePdf)}`,
+    `/api/r2/?prefix=${encodeURIComponent(schoolFolder)}`,
+    `/api/raw/?path=${encodeURIComponent('/' + privatePdf)}`,
+    `/api/r2/download/?key=${encodeURIComponent('shared/' + privatePdf)}`,
+    `/api/item/?id=${encodeURIComponent(privatePdf)}`,
+    `/api/thumbnail/?path=${encodeURIComponent('/' + privatePdf)}`,
+  ]) {
+    x = await json(endpoint)
+    check(
+      x.r.status === 401 &&
+        x.body?.authRequired === 'github_owner' &&
+        (x.r.headers.get('cache-control') || '').includes('private') &&
+        (x.r.headers.get('cache-control') || '').includes('no-store'),
+      `anonymous request to ${endpoint.split('?')[0]} on owner-only path returns 401 private no-store`
+    )
+  }
+  for (const [label, cookie] of [
+    ['wrong owner', wrongOwnerCookie],
+    ['expired owner', expiredOwnerCookie],
+    ['tampered signature', `${ownerCookie}x`],
+  ]) {
+    x = await json(`/api/raw?path=${encodeURIComponent('/' + privatePdf)}`, { headers: { Cookie: cookie } })
+    check(x.r.status === 401 && x.body?.authRequired === 'github_owner', `${label} cookie is rejected with 401`)
+  }
+  r = await get(`/api/raw?path=${encodeURIComponent('/' + publicOverridePdf)}`)
+  check(
+    r.status === 200 && (await r.text()) === 'public override sample PDF',
+    'public child override under owner parent remains directly readable anonymously'
+  )
+  x = await json('/api/?path=%2F%E5%85%AB%E4%B8%8A%E7%94%B5%E5%AD%90%E6%95%99%E6%9D%90', { headers: { Cookie: ownerCookie } })
+  check(
+    x.r.status === 200 &&
+      x.body.folder.value.some(item => item.name === '学校资料') &&
+      (x.r.headers.get('cache-control') || '').includes('private'),
+    'owner session sees 学校资料 folder with private cache headers'
+  )
+  x = await json(`/api/?path=${encodeURIComponent('/' + schoolFolder + '/八上历史')}`, { headers: { Cookie: ownerCookie } })
+  check(
+    x.r.status === 200 && x.body.folder.value.some(item => item.name === '私有提纲.pdf'),
+    'owner session lists private history folder'
+  )
+  x = await json('/api/search/?q=%E7%A7%81%E6%9C%89%E6%8F%90%E7%BA%B2', { headers: { Cookie: ownerCookie } })
+  check(
+    x.r.status === 200 &&
+      x.body.some(item => item.id === privatePdf) &&
+      (x.r.headers.get('cache-control') || '').includes('private'),
+    'owner session search finds private file with private cache headers'
+  )
+  r = await get(`/api/raw?path=${encodeURIComponent('/' + privatePdf)}`, { headers: { Cookie: ownerCookie } })
+  check(
+    r.status === 200 &&
+      (await r.text()) === 'private history outline PDF' &&
+      (r.headers.get('cache-control') || '').includes('private'),
+    'owner session reads private file through /api/raw'
+  )
+  r = await get(`/api/r2/download?key=${encodeURIComponent('shared/' + privatePdf)}`, { headers: { Cookie: ownerCookie } })
+  check(
+    r.status === 200 &&
+      (await r.text()) === 'private history outline PDF' &&
+      (r.headers.get('cache-control') || '').includes('private'),
+    'owner session downloads private file through /api/r2/download'
+  )
+  x = await json(`/api/item/?id=${encodeURIComponent(privatePdf)}`, { headers: { Cookie: ownerCookie } })
+  check(x.r.status === 200 && x.body.id === privatePdf, 'owner session reads private item metadata')
+  r = await get(`/api/thumbnail/?path=${encodeURIComponent('/' + privatePdf)}`, {
+    headers: { Cookie: ownerCookie },
+    redirect: 'manual',
+  })
+  check(
+    r.status === 307 && (r.headers.get('cache-control') || '').includes('private'),
+    'owner session passes thumbnail gate'
+  )
   console.log(
     'E2E R2 checks completed. Client-side file/folder ZIP assembly requires a browser and is not exercised by this API harness.'
   )

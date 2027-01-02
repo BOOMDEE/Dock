@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import { getObjectForPath, cleanPath, rangeFailureStatus } from '../../utils/r2Compat'
-import { authorizeR2Path, getR2RequestToken, setR2AuthCacheHeaders } from '../../utils/r2Auth'
+import { authErrorBody, authorizeR2Path, getR2RequestToken, setR2AuthCacheHeaders } from '../../utils/r2Auth'
 
 const contentTypes: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
@@ -36,11 +36,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const path = cleanPath(req.query.path ?? '')
   const token = getR2RequestToken(req)
-  const authorization = await authorizeR2Path(path, token)
-  setR2AuthCacheHeaders(res, authorization.protected, token)
+  const authorization = await authorizeR2Path(path, token, { req })
+  setR2AuthCacheHeaders(res, authorization.protected, token, req)
   res.setHeader('X-Content-Type-Options', 'nosniff')
   if (!authorization.allowed) {
-    return res.status(authorization.status ?? 404).json({ error: authorization.status === 401 ? 'Password required.' : 'Object not found.' })
+    return res.status(authorization.status ?? 404).json(authErrorBody(authorization))
   }
 
   try {

@@ -5,7 +5,7 @@ const HTML = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Dock MCP 接入说明：公开只读文件目录、文档内容提取、限流与每日配额。">
+  <meta name="description" content="Dock MCP 接入说明：支持 OAuth 2.1（免 OAuth 公开模式 / GitHub 所有者模式）、文档内容提取、限流与每日配额。">
   <meta name="robots" content="index,follow">
   <title>Dock MCP · 使用文档</title>
   <style>
@@ -21,15 +21,15 @@ const HTML = `<!doctype html>
   <div class="shell">
     <header class="topbar"><div class="brand"><span class="mark">D</span><span>Dock MCP</span></div><a href="https://dock.boomdee.dpdns.org/">打开 Dock ↗</a></header>
     <section class="hero">
-      <span class="eyebrow"><span class="dot"></span>公开 · 只读 · 无需密钥</span>
+      <span class="eyebrow"><span class="dot"></span>OAuth 2.1 · 只读 · 支持公开与所有者模式</span>
       <h1>让 AI 助手<br>找到 Dock 里的文件。</h1>
-      <p>通过 MCP 浏览公开目录、搜索文件、查看元信息、读取文本或提取 PDF、Word、PPT、Excel 正文，也可获取下载链接。连接不需要账号或 API Key。</p>
+      <p>通过 MCP 浏览目录、搜索文件、查看元信息、读取文本或提取 PDF、Word、PPT、Excel 正文，也可获取下载链接。授权页提供「在不使用OAuth的情况下继续」（仅公开文件）和「使用GitHub继续」（所有者可读取 <code>folder.yaml</code> 保护目录）。</p>
       <div class="endpoint"><div><small>MCP Streamable HTTP endpoint</small><code>${MCP_URL}</code></div><span class="pill">ONLINE</span></div>
     </section>
     <main>
       <section class="card" id="connect">
         <h2>连接方式</h2>
-        <p class="lead">在支持远程 MCP 的客户端中新增一个 HTTP MCP 服务，填入下方地址；无需填写鉴权信息。</p>
+        <p class="lead">在支持远程 MCP OAuth 2.1 的客户端中新增 HTTP MCP 服务并填入下方地址，连接时会打开授权页供选择访问方式。</p>
         <pre class="install">{
   "mcpServers": {
     "dock": {
@@ -37,18 +37,18 @@ const HTML = `<!doctype html>
     }
   }
 }</pre>
-        <p class="lead" style="margin:14px 0 0">这是无状态的 Streamable HTTP 服务；客户端通过 POST 请求连接。</p>
+        <p class="lead" style="margin:14px 0 0">支持 RFC 9728 / RFC 8414 自动发现、RFC 7591 动态客户端注册与 PKCE S256。</p>
       </section>
       <section class="card" id="tools">
         <h2>可用工具</h2>
         <p class="lead">全部工具只读；MCP 不提供上传、删除、改名或写入能力。</p>
         <div class="tools">
           <article class="tool"><code>browse_directory</code><p>浏览目录，支持分页和下一页游标。</p></article>
-          <article class="tool"><code>search_files</code><p>按文件路径或名称搜索公开文件，最多返回 50 条。</p></article>
-          <article class="tool"><code>get_file_info</code><p>读取文件名、大小和修改时间等公开元信息。</p></article>
-          <article class="tool"><code>get_download_link</code><p>生成 Dock 站内下载地址，不返回存储桶地址或密钥。</p></article>
+          <article class="tool"><code>search_files</code><p>按文件路径或名称搜索当前授权范围内可见的文件，最多返回 50 条。</p></article>
+          <article class="tool"><code>get_file_info</code><p>读取当前授权范围内文件的名称、大小和修改时间等元信息。</p></article>
+          <article class="tool"><code>get_download_link</code><p>生成下载地址：公开文件为站内地址，所有者受保护文件为短时签名地址，不返回存储桶地址或密钥。</p></article>
           <article class="tool"><code>read_text_file</code><p>读取常见文本和源代码文件，单文件最多 128 KiB。</p></article>
-          <article class="tool"><code>read_file_content</code><p>提取文本、PDF、现代 Word/PPT/Excel 文档内容；PDF/Office 源文件最多 500 MiB、Office XML 展开总量最多 500 MiB、返回正文最多 128 KiB。PDF 可按同一文件的逻辑页范围分给最多五个 Worker 并行提取；Office 按完整 XML ZIP entry 分组，不能拆开 DEFLATE entry。DOCX 通常只有一个 document.xml entry，因此只用一个分片 Worker。解析仍遵守现有 CPU 限制。扫描件、加密 PDF 或不兼容的 PDF 编码可能无法提取正文。</p></article>
+          <article class="tool"><code>read_file_content</code><p>提取文本、PDF、现代 Word/PPT/Excel 文档内容；PDF/Office 源文件最多 500 MiB、Office XML 展开总量最多 500 MiB、返回正文最多 128 KiB。公开模式中，PDF 可按同一文件的逻辑页范围分给最多五个 Worker 并行提取，Office 按完整 XML ZIP entry 分组（DOCX 通常只有一个 document.xml entry，因此只用一个分片 Worker）；所有者模式当前在主 Worker 内直接读取 R2 并顺序解析，接近 500 MiB 的大文件可能触发 Worker CPU 限制。Excel（.xlsx/.xlsm）当前仅提取原始 XML 的 <code>&lt;t&gt;</code>/<code>&lt;v&gt;</code> 文本，不按单元格回查共享字符串表（sharedStrings.xml），因此不能保证完整还原表格语义。扫描件、加密 PDF 或不兼容的 PDF 编码可能无法提取正文。</p></article>
         </div>
       </section>
       <section class="card" id="limits">
@@ -66,9 +66,9 @@ const HTML = `<!doctype html>
         </ul>
       </section>
       <section class="card" id="privacy">
-        <h2>公开范围与隐私</h2>
-        <p class="lead">MCP 仅通过 Dock 现有公开接口工作：受密码保护的目录仍由 Dock 隐藏；上传桶、存储凭据和后台配置不对 MCP 开放。</p>
-        <div class="notice">Dock 当前展示的文件本身是公开文件。MCP 无鉴权意味着任何连接到此端点的人都能访问同一批公开内容；限流和配额用于控制请求量，不会把公开文件变成私有文件。</div>
+        <h2>访问范围与隐私</h2>
+        <p class="lead">在 <code>folder.yaml</code> 中标记为 <code>owner</code> 的目录与文件仅限 GitHub 所有者会话读取；未授权或「在不使用OAuth的情况下继续」不会看到受保护路径，上传桶与存储凭据始终不对外开放。</p>
+        <div class="notice">受保护文件的下载链接为短时 HMAC 签名地址；下载时还必须提供有效的所有者 Bearer Token 或网页所有者会话 Cookie，单独持有链接无法下载。公开文件仍可按公开模式正常访问。</div>
       </section>
     </main>
     <footer class="footer">Dock MCP · <a href="https://github.com/BOOMDEE/Dock">源项目</a> · 基于 <a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http">MCP Streamable HTTP</a></footer>
